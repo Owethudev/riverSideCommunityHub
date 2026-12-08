@@ -7,6 +7,7 @@ import { useAuth } from './auth/AuthContext';
 import type { Booking, CommunityEvent, Notification, Resource } from '@riverside/shared';
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
+import { loadPublicEvents } from './lib/publicEvents';
 import { AdminDonationInterests, AdminMembers } from './admin/AdminLists';
 import { supabase } from './lib/supabase';
 
@@ -117,20 +118,33 @@ function Page({ title, description, children }: { title: string; description?: s
 }
 
 function Home() {
-  const [events, setEvents] = useState<CommunityEvent[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [eventState, setEventState] = useState<
+    { status: 'loading' | 'error' } | { status: 'ready'; events: CommunityEvent[] }
+  >({ status: 'loading' });
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    void fetch(`${env.VITE_API_URL}/api/events`)
-      .then((response) => readApiResponse<{ items?: CommunityEvent[] }>(response))
-      .then((result) => setEvents(result.items ?? []))
-      .catch((reason: Error) => setError(reason.message));
-  }, []);
+    const controller = new AbortController();
+    void loadPublicEvents(env.VITE_API_URL, controller.signal).then(
+      (events) => {
+        if (!controller.signal.aborted) setEventState({ status: 'ready', events });
+      },
+      () => {
+        if (!controller.signal.aborted) setEventState({ status: 'error' });
+      },
+    );
+    return () => controller.abort();
+  }, [revision]);
+  const retryEvents = () => {
+    setEventState({ status: 'loading' });
+    setRevision((current) => current + 1);
+  };
+  const events = eventState.status === 'ready' ? eventState.events : [];
   return <Page title="Welcome to Riverside Community Hub" description="A shared space for local people, groups, and community programmes.">
     <section className="rounded border border-slate-200 bg-white p-6">
       <h2 className="text-xl font-semibold">Get involved</h2>
       <p className="mt-2 text-slate-600">Explore facilities, make a donation, or create an account to manage bookings.</p>
     </section>
-    <section><h2 className="text-2xl font-semibold">Upcoming community events</h2>{error && <ErrorState message={error} />}{!error && events.length === 0 && <EmptyState message="No upcoming events have been posted yet." />}<div className="mt-4 grid gap-4 md:grid-cols-2">{events.map((event) => <article className="overflow-hidden rounded border border-slate-200 bg-white" key={event.id}>{event.poster_url && <img className="h-40 w-full object-cover" src={event.poster_url} alt={`Poster for ${event.title}`} />}<div className="p-5"><h3 className="text-xl font-semibold">{event.title}</h3><p className="mt-2">{new Date(event.starts_at).toLocaleString()}</p><p className="text-slate-600">{event.venue}</p></div></article>)}</div></section>
+    <section><h2 className="text-2xl font-semibold">Upcoming community events</h2>{eventState.status === 'loading' && <LoadingState />}{eventState.status === 'error' && <><ErrorState message="Could not load upcoming events." /><button className="button button--small mt-2" type="button" onClick={retryEvents}>Try again</button></>}{eventState.status === 'ready' && events.length === 0 && <EmptyState message="No upcoming events have been posted yet." />}<div className="mt-4 grid gap-4 md:grid-cols-2">{events.map((event) => <article className="overflow-hidden rounded border border-slate-200 bg-white" key={event.id}>{event.poster_url && <img className="h-40 w-full object-cover" src={event.poster_url} alt={`Poster for ${event.title}`} />}<div className="p-5"><h3 className="text-xl font-semibold">{event.title}</h3><p className="mt-2">{new Date(event.starts_at).toLocaleString()}</p><p className="text-slate-600">{event.venue}</p></div></article>)}</div></section>
   </Page>;
 }
 
