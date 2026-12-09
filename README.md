@@ -67,3 +67,10 @@ If you need staff or administrator privileges for testing, please contact:
 **jezileowethu@gmail.com**
 
 Please do not share passwords, service keys, or other private credentials by email.
+
+## Facilities browser regression
+
+After `npm ci`, install the test browser with `npx playwright install chromium`
+and start the configured frontend. Run `npm run test:browser -w @riverside/frontend`.
+The test uses fixture facilities and blocks writes. Set `RIVERSIDE_BROWSER_URL`
+if the frontend is not at `http://localhost:5173`.
