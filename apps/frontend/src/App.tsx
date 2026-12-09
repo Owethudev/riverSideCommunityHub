@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 /* eslint-disable no-control-regex */
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
@@ -46,6 +46,14 @@ const accountNavigation = [
 function Layout() {
   const { user, role, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const closeMenuOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+    const button = menuToggle.current;
+    if (!menuOpen || event.key !== 'Escape' || !button?.getClientRects().length) return;
+    event.preventDefault();
+    setMenuOpen(false);
+    button.focus();
+  };
   const canAccessStaffNavigation = role === 'staff';
   return (
     <div className="app-shell min-h-screen bg-slate-50">
@@ -55,7 +63,7 @@ function Layout() {
             <span className="brand-mark__number">RH</span>
             <span>Riverside<br />Community Hub</span>
           </NavLink>
-          <button className="menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen((open) => !open)}>
+          <button ref={menuToggle} className="menu-toggle" type="button" onKeyDown={closeMenuOnEscape} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen((open) => !open)}>
             <span>{menuOpen ? 'Close' : 'Menu'}</span><span aria-hidden="true" className="menu-toggle__icon">{menuOpen ? '×' : '≡'}</span>
           </button>
           <nav aria-label="Account navigation" className="account-nav">
@@ -64,7 +72,7 @@ function Layout() {
         </div>
       </header>
       <div className="app-layout">
-        <aside id="main-navigation" aria-label="Main navigation" className={`main-nav ${menuOpen ? 'main-nav--open' : ''}`}>
+        <aside id="main-navigation" aria-label="Main navigation" onKeyDown={closeMenuOnEscape} className={`main-nav ${menuOpen ? 'main-nav--open' : ''}`}>
           <NavigationGroup title="Public" items={navigation.public} onNavigate={() => setMenuOpen(false)} />
           {!user && <NavigationGroup title="Account" items={accountNavigation} onNavigate={() => setMenuOpen(false)} />}
           <NavigationGroup title="Member" items={navigation.member} onNavigate={() => setMenuOpen(false)} />
