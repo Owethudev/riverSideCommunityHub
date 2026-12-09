@@ -8,6 +8,7 @@ import type { Booking, CommunityEvent, Notification, Resource } from '@riverside
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
 import { loadPublicEvents } from './lib/publicEvents';
+import { loadPublicResources } from './lib/publicResources';
 import { AdminDonationInterests, AdminMembers } from './admin/AdminLists';
 import { supabase } from './lib/supabase';
 
@@ -150,20 +151,34 @@ function Home() {
 
 function Facilities() {
   const { session } = useAuth();
-  const [resources, setResources] = useState<Resource[]>([]);
+  const accessToken = session?.access_token;
+  const [resourceState, setResourceState] = useState<
+    { status: 'loading' | 'error' } | { status: 'ready'; resources: Resource[] }
+  >({ status: 'loading' });
+  const [revision, setRevision] = useState(0);
   const [selectedImage, setSelectedImage] = useState<{ name: string; src: string } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    const options = session ? { headers: { Authorization: `Bearer ${session.access_token}` } } : undefined;
-    void fetch(`${env.VITE_API_URL}/api/resources`, options)
-      .then((response) => readApiResponse<{ items?: Resource[] }>(response))
-      .then((result) => setResources(result.items ?? []))
-      .catch((reason: Error) => setError(reason.message))
-      .finally(() => setLoading(false));
-  }, [session]);
+    const controller = new AbortController();
+    setResourceState({ status: 'loading' });
+    void loadPublicResources(env.VITE_API_URL, controller.signal, accessToken).then(
+      (resources) => {
+        if (!controller.signal.aborted) setResourceState({ status: 'ready', resources });
+      },
+      () => {
+        if (!controller.signal.aborted) setResourceState({ status: 'error' });
+      },
+    );
+    return () => controller.abort();
+  }, [accessToken, revision]);
+  const retryResources = () => {
+    setResourceState({ status: 'loading' });
+    setRevision((current) => current + 1);
+  };
+  const resources = resourceState.status === 'ready' ? resourceState.resources : [];
   return <Page title="Facilities and equipment" description="Browse bookable rooms and equipment.">
-    {loading && <LoadingState />}{error && <ErrorState message={error} />}{!loading && !error && resources.length === 0 && <EmptyState message="No resources are currently available." />}
+    {resourceState.status === 'loading' && <LoadingState />}
+    {resourceState.status === 'error' && <><ErrorState message="Could not load facilities." /><button className="button button--small w-fit" type="button" onClick={retryResources}>Try again</button></>}
+    {resourceState.status === 'ready' && resources.length === 0 && <EmptyState message="No resources are currently available." />}
     <div className="grid gap-4 md:grid-cols-2">{resources.map((resource) => { const image = facilityImages[resource.name]; return <section className="rounded border border-slate-200 bg-white p-5" key={resource.id}><h2 className="text-xl font-semibold">{resource.name}</h2><p className="mt-1 text-sm text-slate-500">{resource.kind} · Capacity {resource.capacity}</p><p className="mt-3 text-slate-600">{resource.description}</p><p className="mt-3 text-sm">{resource.approval_required ? 'Staff approval required' : 'Usually approved automatically'}</p>{image && <button className="mt-4 rounded border border-slate-400 px-3 py-2" type="button" onClick={() => setSelectedImage({ name: resource.name, src: image })}>View image</button>}</section>; })}</div>
     {selectedImage && <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/60 p-6" role="dialog" aria-modal="true" aria-label={`${selectedImage.name} image`}><div className="max-h-full max-w-3xl rounded bg-white p-4"><div className="flex items-center justify-between gap-4"><h2 className="text-xl font-semibold">{selectedImage.name}</h2><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => setSelectedImage(null)}>Close</button></div><img className="mt-4 max-h-[70vh] w-full object-contain" src={selectedImage.src} alt={selectedImage.name} /></div></div>}
   </Page>;
