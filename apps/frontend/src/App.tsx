@@ -47,6 +47,7 @@ function Layout() {
   const { user, role, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
+  const mainContent = useRef<HTMLElement>(null);
   const closeMenuOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     const button = menuToggle.current;
     if (!menuOpen || event.key !== 'Escape' || !button?.getClientRects().length) return;
@@ -57,6 +58,12 @@ function Layout() {
   const canAccessStaffNavigation = role === 'staff';
   return (
     <div className="app-shell min-h-screen bg-slate-50">
+      <a className="skip-link button button--small" href="#main-content" onClick={(event) => {
+        if (!mainContent.current) return;
+        event.preventDefault();
+        setMenuOpen(false);
+        mainContent.current.focus();
+      }}>Skip to main content</a>
       <header className="site-header">
         <div className="site-header__inner">
           <NavLink className="brand-mark" to="/" onClick={() => setMenuOpen(false)}>
@@ -80,7 +87,7 @@ function Layout() {
           {role === 'admin' && <NavigationGroup title="Admin" items={adminNavigation} onNavigate={() => setMenuOpen(false)} />}
           {user && <section className="nav-group" aria-labelledby="account-action-navigation"><h2 id="account-action-navigation" className="nav-group__title">Account</h2><button className="nav-link w-full text-left" type="button" onClick={() => { setMenuOpen(false); void signOut(); }}>Log out</button></section>}
         </aside>
-        <main id="main-content" className="main-content" onClick={() => menuOpen && setMenuOpen(false)}>
+        <main id="main-content" ref={mainContent} tabIndex={-1} className="main-content" onClick={() => menuOpen && setMenuOpen(false)}>
           <Outlet />
         </main>
       </div>
