@@ -126,6 +126,31 @@ function Page({ title, description, children }: { title: string; description?: s
   );
 }
 
+function NotFound() {
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = 'Page not found | Riverside Community Hub';
+    heading.current?.focus();
+    return () => { document.title = previousTitle; };
+  }, []);
+
+  return (
+    <div className="page-stack">
+      <header className="page-heading">
+        <span className="section-label">404</span>
+        <h1 ref={heading} tabIndex={-1}>Page not found</h1>
+        <p>That link may be out of date or the page may have moved.</p>
+      </header>
+      <div className="flex flex-wrap items-center gap-4">
+        <NavLink className="button" to="/">Back to home</NavLink>
+        <NavLink className="text-button inline-flex items-center" to="/facilities">Browse facilities</NavLink>
+      </div>
+    </div>
+  );
+}
+
 function Home() {
   const [eventState, setEventState] = useState<
     { status: 'loading' | 'error' } | { status: 'ready'; events: CommunityEvent[] }
@@ -594,5 +619,5 @@ function ErrorState({ message }: { message: string }) { return <p role="alert" c
 function PaginationControls({ page, pageSize, total, hasMore, onPageChange }: { page: number; pageSize: number; total: number; hasMore: boolean; onPageChange: (page: number) => void }) { return <nav className="pagination" aria-label="Pagination"><span>Page {page} of {Math.max(1, Math.ceil(total / pageSize))}</span><div><button type="button" disabled={page === 1} onClick={() => onPageChange(page - 1)}>Previous</button><button type="button" disabled={!hasMore} onClick={() => onPageChange(page + 1)}>Next</button></div></nav>; }
 
 export function App() {
-  return <Routes><Route element={<Layout />}><Route index element={<Home />} /><Route path="facilities" element={<Facilities />} /><Route path="donation-drive" element={<DonationDrive />} /><Route path="login" element={<AuthPage />} /><Route path="sign-up" element={<AuthPage signUp />} /><Route path="member/dashboard" element={<MemberDashboard />} /><Route path="member/profile" element={<Profile />} /><Route path="member/bookings" element={<Bookings />} />{Object.keys(staffPages).map((path) => <Route key={path} path={path.replace(/^/, '').replace(/^\//, '')} element={<StaffPage path={path} />} />)}<Route path="*" element={<Navigate to="/" replace />} /></Route></Routes>;
+  return <Routes><Route element={<Layout />}><Route index element={<Home />} /><Route path="facilities" element={<Facilities />} /><Route path="donation-drive" element={<DonationDrive />} /><Route path="login" element={<AuthPage />} /><Route path="sign-up" element={<AuthPage signUp />} /><Route path="member/dashboard" element={<MemberDashboard />} /><Route path="member/profile" element={<Profile />} /><Route path="member/bookings" element={<Bookings />} />{Object.keys(staffPages).map((path) => <Route key={path} path={path.replace(/^/, '').replace(/^\//, '')} element={<StaffPage path={path} />} />)}<Route path="*" element={<NotFound />} /></Route></Routes>;
 }
