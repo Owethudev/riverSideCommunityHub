@@ -1,6 +1,6 @@
-import { NavLink, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 /* eslint-disable no-control-regex */
-import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { FormEvent, KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
@@ -45,9 +45,22 @@ const accountNavigation = [
 
 function Layout() {
   const { user, role, signOut } = useAuth();
+  const { key: locationKey } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
   const mainContent = useRef<HTMLElement>(null);
+  const mobileNavigationPending = useRef(false);
+  useEffect(() => {
+    if (mobileNavigationPending.current) {
+      mobileNavigationPending.current = false;
+      mainContent.current?.focus();
+    }
+  }, [locationKey]);
+  const closeMenuOnNavigation = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    mobileNavigationPending.current = menuOpen && Boolean(menuToggle.current?.getClientRects().length);
+    setMenuOpen(false);
+  };
   const closeMenuOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     const button = menuToggle.current;
     if (!menuOpen || event.key !== 'Escape' || !button?.getClientRects().length) return;
@@ -80,11 +93,11 @@ function Layout() {
       </header>
       <div className="app-layout">
         <aside id="main-navigation" aria-label="Main navigation" onKeyDown={closeMenuOnEscape} className={`main-nav ${menuOpen ? 'main-nav--open' : ''}`}>
-          <NavigationGroup title="Public" items={navigation.public} onNavigate={() => setMenuOpen(false)} />
-          {!user && <NavigationGroup title="Account" items={accountNavigation} onNavigate={() => setMenuOpen(false)} />}
-          <NavigationGroup title="Member" items={navigation.member} onNavigate={() => setMenuOpen(false)} />
-          {canAccessStaffNavigation && <NavigationGroup title="Staff and admin" items={navigation.staff} onNavigate={() => setMenuOpen(false)} />}
-          {role === 'admin' && <NavigationGroup title="Admin" items={adminNavigation} onNavigate={() => setMenuOpen(false)} />}
+          <NavigationGroup title="Public" items={navigation.public} onNavigate={closeMenuOnNavigation} />
+          {!user && <NavigationGroup title="Account" items={accountNavigation} onNavigate={closeMenuOnNavigation} />}
+          <NavigationGroup title="Member" items={navigation.member} onNavigate={closeMenuOnNavigation} />
+          {canAccessStaffNavigation && <NavigationGroup title="Staff and admin" items={navigation.staff} onNavigate={closeMenuOnNavigation} />}
+          {role === 'admin' && <NavigationGroup title="Admin" items={adminNavigation} onNavigate={closeMenuOnNavigation} />}
           {user && <section className="nav-group" aria-labelledby="account-action-navigation"><h2 id="account-action-navigation" className="nav-group__title">Account</h2><button className="nav-link w-full text-left" type="button" onClick={() => { setMenuOpen(false); void signOut(); }}>Log out</button></section>}
         </aside>
         <main id="main-content" ref={mainContent} tabIndex={-1} className="main-content" onClick={() => menuOpen && setMenuOpen(false)}>
@@ -95,7 +108,7 @@ function Layout() {
   );
 }
 
-function NavigationGroup({ title, items, onNavigate }: { title: string; items: { label: string; path: string }[]; onNavigate: () => void }) {
+function NavigationGroup({ title, items, onNavigate }: { title: string; items: { label: string; path: string }[]; onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void }) {
   return (
     <section className="nav-group" aria-labelledby={`${title}-navigation`}>
       <h2 id={`${title}-navigation`} className="nav-group__title">
