@@ -121,7 +121,14 @@ function NavigationGroup({ title, items, onNavigate }: { title: string; items: {
   );
 }
 
-function Page({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+function usePageTitle(title: string) {
+  useEffect(() => {
+    document.title = `${title} | Riverside Community Hub`;
+  }, [title]);
+}
+
+function Page({ title, browserTitle = title, description, children }: { title: string; browserTitle?: string; description?: string; children?: ReactNode }) {
+  usePageTitle(browserTitle);
   return (
     <div className="page-stack">
       <header className="page-heading">
@@ -136,11 +143,10 @@ function Page({ title, description, children }: { title: string; description?: s
 function NotFound() {
   const heading = useRef<HTMLHeadingElement>(null);
 
+  usePageTitle('Page not found');
+
   useEffect(() => {
-    const previousTitle = document.title;
-    document.title = 'Page not found | Riverside Community Hub';
     heading.current?.focus();
-    return () => { document.title = previousTitle; };
   }, []);
 
   return (
@@ -180,7 +186,7 @@ function Home() {
     setRevision((current) => current + 1);
   };
   const events = eventState.status === 'ready' ? eventState.events : [];
-  return <Page title="Welcome to Riverside Community Hub" description="A shared space for local people, groups, and community programmes.">
+  return <Page title="Welcome to Riverside Community Hub" browserTitle="Home" description="A shared space for local people, groups, and community programmes.">
     <section className="rounded border border-slate-200 bg-white p-6">
       <h2 className="text-xl font-semibold">Get involved</h2>
       <p className="mt-2 text-slate-600">Explore facilities, make a donation, or create an account to manage bookings.</p>
