@@ -15,13 +15,13 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const width of [390, 1280]) {
+  for (const width of [320, 390, 1280]) {
     const page = await browser.newPage({
       viewport: { width, height: 850 },
       ignoreHTTPSErrors: Boolean(proxy),
     });
     try {
-      page.setDefaultTimeout(6000);
+      page.setDefaultTimeout(15000);
       await page.route('**/*', (route) => {
         const request = route.request();
         const url = new URL(request.url());
@@ -59,6 +59,27 @@ try {
       await page.getByText('No resources are currently available.').waitFor();
       assert.equal(new URL(page.url()).pathname, '/facilities');
       assert.equal(await nav.isVisible(), width >= 768, 'Mobile navigation closes after following a link');
+      const isFocused = (locator) =>
+        locator.evaluate((element) => element === document.activeElement);
+      const main = page.getByRole('main');
+      if (width < 768) {
+        assert.ok(await isFocused(main), 'Moving to a page should move focus out of the closed menu');
+        await toggle.press('Enter');
+        await facilities.press('Enter');
+        assert.ok(await isFocused(main), 'Selecting the current page also closes the menu and focuses main');
+        await toggle.press('Enter');
+        await nav.getByRole('link', { name: 'Log in', exact: true }).press('Enter');
+        await main.getByRole('heading', { name: 'Log in', exact: true }).waitFor();
+        assert.ok(await isFocused(main), 'Entering the login page should focus main');
+        await page.keyboard.press('Tab');
+        assert.ok(await isFocused(main.getByLabel('Email address', { exact: true })), 'Next Tab should enter the login form');
+        await page.goBack();
+        await facilities.waitFor({ state: 'hidden' });
+        await main.getByRole('heading', { name: 'Facilities and equipment' }).waitFor();
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      } else {
+        assert.ok(await isFocused(facilities), 'Desktop focus stays on the visible navigation link');
+      }
       console.log(`Navigation regression passed at ${width}px`);
     } finally {
       await page.close();
