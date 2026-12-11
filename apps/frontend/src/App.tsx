@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 /* eslint-disable no-control-regex */
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
@@ -127,12 +127,12 @@ function usePageTitle(title: string) {
   }, [title]);
 }
 
-function Page({ title, browserTitle = title, description, children }: { title: string; browserTitle?: string; description?: string; children?: ReactNode }) {
+function Page({ title, browserTitle = title, description, children, headingRef }: { title: string; browserTitle?: string; description?: string; children?: ReactNode; headingRef?: RefObject<HTMLHeadingElement> }) {
   usePageTitle(browserTitle);
   return (
     <div className="page-stack">
       <header className="page-heading">
-        <h1>{title}</h1>
+        <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h1>
         {description && <p>{description}</p>}
       </header>
       {children}
@@ -165,6 +165,7 @@ function NotFound() {
 }
 
 function Home() {
+  const eventsHeading = useRef<HTMLHeadingElement>(null);
   const [eventState, setEventState] = useState<
     { status: 'loading' | 'error' } | { status: 'ready'; events: CommunityEvent[] }
   >({ status: 'loading' });
@@ -182,6 +183,7 @@ function Home() {
     return () => controller.abort();
   }, [revision]);
   const retryEvents = () => {
+    eventsHeading.current?.focus();
     setEventState({ status: 'loading' });
     setRevision((current) => current + 1);
   };
@@ -191,11 +193,12 @@ function Home() {
       <h2 className="text-xl font-semibold">Get involved</h2>
       <p className="mt-2 text-slate-600">Explore facilities, make a donation, or create an account to manage bookings.</p>
     </section>
-    <section><h2 className="text-2xl font-semibold">Upcoming community events</h2>{eventState.status === 'loading' && <LoadingState />}{eventState.status === 'error' && <><ErrorState message="Could not load upcoming events." /><button className="button button--small mt-2" type="button" onClick={retryEvents}>Try again</button></>}{eventState.status === 'ready' && events.length === 0 && <EmptyState message="No upcoming events have been posted yet." />}<div className="mt-4 grid gap-4 md:grid-cols-2">{events.map((event) => <article className="overflow-hidden rounded border border-slate-200 bg-white" key={event.id}>{event.poster_url && <img className="h-40 w-full object-cover" src={event.poster_url} alt={`Poster for ${event.title}`} />}<div className="p-5"><h3 className="text-xl font-semibold">{event.title}</h3><p className="mt-2">{new Date(event.starts_at).toLocaleString()}</p><p className="text-slate-600">{event.venue}</p></div></article>)}</div></section>
+    <section><h2 ref={eventsHeading} tabIndex={-1} className="text-2xl font-semibold">Upcoming community events</h2>{eventState.status === 'loading' && <LoadingState />}{eventState.status === 'error' && <><ErrorState message="Could not load upcoming events." /><button className="button button--small mt-2" type="button" onClick={retryEvents}>Try again</button></>}{eventState.status === 'ready' && events.length === 0 && <EmptyState message="No upcoming events have been posted yet." />}<div className="mt-4 grid gap-4 md:grid-cols-2">{events.map((event) => <article className="overflow-hidden rounded border border-slate-200 bg-white" key={event.id}>{event.poster_url && <img className="h-40 w-full object-cover" src={event.poster_url} alt={`Poster for ${event.title}`} />}<div className="p-5"><h3 className="text-xl font-semibold">{event.title}</h3><p className="mt-2">{new Date(event.starts_at).toLocaleString()}</p><p className="text-slate-600">{event.venue}</p></div></article>)}</div></section>
   </Page>;
 }
 
 function Facilities() {
+  const facilitiesHeading = useRef<HTMLHeadingElement>(null);
   const { session } = useAuth();
   const accessToken = session?.access_token;
   const [resourceState, setResourceState] = useState<
@@ -218,11 +221,12 @@ function Facilities() {
     return () => controller.abort();
   }, [accessToken, revision]);
   const retryResources = () => {
+    facilitiesHeading.current?.focus();
     setResourceState({ status: 'loading' });
     setRevision((current) => current + 1);
   };
   const resources = resourceState.status === 'ready' ? resourceState.resources : [];
-  return <Page title="Facilities and equipment" description="Browse bookable rooms and equipment.">
+  return <Page title="Facilities and equipment" description="Browse bookable rooms and equipment." headingRef={facilitiesHeading}>
     {resourceState.status === 'loading' && <LoadingState />}
     {resourceState.status === 'error' && <><ErrorState message="Could not load facilities." /><button className="button button--small w-fit" type="button" onClick={retryResources}>Try again</button></>}
     {resourceState.status === 'ready' && resources.length === 0 && <EmptyState message="No resources are currently available." />}
