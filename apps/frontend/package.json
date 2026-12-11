@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "test:browser": "node test/browser/facility-image.mjs && node test/browser/mobile-menu.mjs && node test/browser/not-found.mjs && node test/browser/skip-link.mjs",
+    "test:browser": "node test/browser/facility-image.mjs && node test/browser/mobile-menu.mjs && node test/browser/not-found.mjs && node test/browser/skip-link.mjs && node test/browser/public-retry.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
