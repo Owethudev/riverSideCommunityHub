@@ -206,7 +206,7 @@ function Home() {
       <h2 className="text-xl font-semibold">Get involved</h2>
       <p className="mt-2 text-slate-600">Explore facilities, make a donation, or create an account to manage bookings.</p>
     </section>
-    <section><h2 ref={eventsHeading} tabIndex={-1} className="text-2xl font-semibold">Upcoming community events</h2>{eventState.status === 'loading' && <LoadingState />}{eventState.status === 'error' && <><ErrorState message="Could not load upcoming events." /><button className="button button--small mt-2" type="button" onClick={retryEvents}>Try again</button></>}{eventState.status === 'ready' && events.length === 0 && <EmptyState message="No upcoming events have been posted yet." />}<div className="mt-4 grid gap-4 md:grid-cols-2">{events.map((event) => <article className="overflow-hidden rounded border border-slate-200 bg-white" key={event.id}>{event.poster_url && <img className="h-40 w-full object-cover" src={event.poster_url} alt={`Poster for ${event.title}`} />}<div className="p-5"><h3 className="text-xl font-semibold">{event.title}</h3><p className="mt-2">{new Date(event.starts_at).toLocaleString()}</p><p className="text-slate-600">{event.venue}</p></div></article>)}</div></section>
+    <section><h2 ref={eventsHeading} tabIndex={-1} className="text-2xl font-semibold">Upcoming community events</h2>{eventState.status === 'loading' && <PublicLoadingState />}{eventState.status === 'error' && <><ErrorState message="Could not load upcoming events." /><button className="button button--small mt-2" type="button" onClick={retryEvents}>Try again</button></>}{eventState.status === 'ready' && events.length === 0 && <EmptyState message="No upcoming events have been posted yet." />}<div className="mt-4 grid gap-4 md:grid-cols-2">{events.map((event) => <article className="overflow-hidden rounded border border-slate-200 bg-white" key={event.id}>{event.poster_url && <img className="h-40 w-full object-cover" src={event.poster_url} alt={`Poster for ${event.title}`} />}<div className="p-5"><h3 className="text-xl font-semibold">{event.title}</h3><p className="mt-2">{new Date(event.starts_at).toLocaleString()}</p><p className="text-slate-600">{event.venue}</p></div></article>)}</div></section>
   </Page>;
 }
 
@@ -240,7 +240,7 @@ function Facilities() {
   };
   const resources = resourceState.status === 'ready' ? resourceState.resources : [];
   return <Page title="Facilities and equipment" description="Browse bookable rooms and equipment." headingRef={facilitiesHeading}>
-    {resourceState.status === 'loading' && <LoadingState />}
+    {resourceState.status === 'loading' && <PublicLoadingState />}
     {resourceState.status === 'error' && <><ErrorState message="Could not load facilities." /><button className="button button--small w-fit" type="button" onClick={retryResources}>Try again</button></>}
     {resourceState.status === 'ready' && resources.length === 0 && <EmptyState message="No resources are currently available." />}
     <div className="grid gap-4 md:grid-cols-2">{resources.map((resource) => { const image = facilityImages[resource.name]; return <section className="rounded border border-slate-200 bg-white p-5" key={resource.id}><h2 className="text-xl font-semibold">{resource.name}</h2><p className="mt-1 text-sm text-slate-500">{resource.kind} · Capacity {resource.capacity}</p><p className="mt-3 text-slate-600">{resource.description}</p><p className="mt-3 text-sm">{resource.approval_required ? 'Staff approval required' : 'Usually approved automatically'}</p>{image && <button className="mt-4 rounded border border-slate-400 px-3 py-2" type="button" aria-label={`View image of ${resource.name}`} onClick={(event) => { imageTrigger.current = event.currentTarget; setSelectedImage({ name: resource.name, src: image }); }}>View image</button>}</section>; })}</div>
@@ -644,6 +644,17 @@ function EventForm({ onPosted }: { onPosted?: () => void }) {
 function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) { return <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="submit" disabled={busy} aria-busy={busy}>{busy && <span className="button-spinner" aria-hidden="true" />}{busy ? 'Submitting...' : children}</button>; }
 function FormCard({ title, children, onSubmit }: { title: string; children: ReactNode; onSubmit?: (event: FormEvent) => void }) { return <form className="form-card max-w-lg space-y-4" onSubmit={onSubmit ?? ((event) => event.preventDefault())}><span className="section-label">FORM / ACTION</span><h2>{title}</h2>{children}</form>; }
 function LoadingState() { return <p role="status" className="state state--loading">Loading...</p>; }
+
+function PublicLoadingState() {
+  const [takingLonger, setTakingLonger] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTakingLonger(true), 8_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return <p role="status" className="state state--loading">
+    {takingLonger ? 'Still loading. The server may be starting up.' : 'Loading...'}
+  </p>;
+}
 function EmptyState({ message }: { message: string }) { return <p className="state state--empty"><span className="state__mark">—</span>{message}</p>; }
 function ErrorState({ message }: { message: string }) { return <p role="alert" className="state state--error"><span className="state__mark">!</span>{message}</p>; }
 function PaginationControls({ page, pageSize, total, hasMore, onPageChange }: { page: number; pageSize: number; total: number; hasMore: boolean; onPageChange: (page: number) => void }) { return <nav className="pagination" aria-label="Pagination"><span>Page {page} of {Math.max(1, Math.ceil(total / pageSize))}</span><div><button type="button" disabled={page === 1} onClick={() => onPageChange(page - 1)}>Previous</button><button type="button" disabled={!hasMore} onClick={() => onPageChange(page + 1)}>Next</button></div></nav>; }
