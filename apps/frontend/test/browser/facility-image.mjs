@@ -45,9 +45,11 @@ try {
         return target.origin === base.origin ? route.continue() : route.abort();
       });
       await page.goto(new URL('/facilities', base).href);
-      const open = page.getByRole('button', { name: 'View image', exact: true });
-      const first = open.nth(0);
-      const second = open.nth(1);
+      const first = page.getByRole('button', { name: 'View image of Riverside Meeting Room', exact: true });
+      const second = page.getByRole('button', { name: 'View image of Community Hall', exact: true });
+      await first.waitFor();
+      assert.equal(await first.innerText(), 'View image', 'Visible text stays unchanged');
+      assert.equal(await page.getByRole('button', { name: 'View image', exact: true }).count(), 0);
       const dialog = page.getByRole('dialog', { name: 'Riverside Meeting Room image' });
       await first.focus();
       await first.press('Enter');
