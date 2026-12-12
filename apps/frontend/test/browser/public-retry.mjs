@@ -41,6 +41,7 @@ try {
       try {
         const page = await context.newPage();
         page.setDefaultTimeout(8_000);
+        await page.clock.install();
         let requests = 0;
         let release = () => {};
         const delayedResponse = new Promise((resolve) => { release = resolve; });
@@ -69,12 +70,18 @@ try {
           assert.equal(await heading.evaluate((el) => el === document.activeElement), true,
             'Keyboard focus should stay by the list while it retries');
           assert.equal(await page.locator('.state--empty').filter({ hasText: item.empty }).isVisible(), false);
+          const slowMessage = page.getByRole('status').filter({ hasText: 'The server may be starting up.' });
+          assert.equal(await slowMessage.count(), 0);
+          await page.clock.runFor(8_500);
+          assert.equal(await slowMessage.isVisible(), true, 'Explain the delay while the request is still pending');
+          assert.equal(requests, 2);
         } finally {
           release();
         }
         await page.locator('.state--empty').filter({ hasText: item.empty }).waitFor();
         assert.equal(await heading.evaluate((el) => el === document.activeElement), true);
         assert.equal(await retry.isVisible(), false);
+        assert.equal(await page.getByRole('status').filter({ hasText: 'The server may be starting up.' }).count(), 0);
         assert.equal(requests, 2);
         console.log(`Public retry keeps focus: ${item.path} at ${width}px`);
       } finally {
