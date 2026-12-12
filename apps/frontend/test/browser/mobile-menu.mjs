@@ -63,13 +63,16 @@ try {
         locator.evaluate((element) => element === document.activeElement);
       const main = page.getByRole('main');
       if (width < 768) {
+        await page.locator('main:focus').waitFor();
         assert.ok(await isFocused(main), 'Moving to a page should move focus out of the closed menu');
         await toggle.press('Enter');
         await facilities.press('Enter');
+        await page.locator('main:focus').waitFor();
         assert.ok(await isFocused(main), 'Selecting the current page also closes the menu and focuses main');
         await toggle.press('Enter');
         await nav.getByRole('link', { name: 'Log in', exact: true }).press('Enter');
         await main.getByRole('heading', { name: 'Log in', exact: true }).waitFor();
+        await page.locator('main:focus').waitFor();
         assert.ok(await isFocused(main), 'Entering the login page should focus main');
         await page.keyboard.press('Tab');
         assert.ok(await isFocused(main.getByLabel('Email address', { exact: true })), 'Next Tab should enter the login form');
