@@ -1,0 +1,85 @@
+/* global document:readonly */
+import assert from 'node:assert/strict';
+import console from 'node:console';
+import process from 'node:process';
+import { URL } from 'node:url';
+import { chromium } from 'playwright';
+
+const base = new URL(process.env.RIVERSIDE_BROWSER_URL ?? 'http://localhost:5173');
+const browser = await chromium.launch({
+  ...(process.env.RIVERSIDE_CHROMIUM_PATH
+    ? { executablePath: process.env.RIVERSIDE_CHROMIUM_PATH }
+    : {}),
+  ...(process.env.RIVERSIDE_BROWSER_PROXY
+    ? { proxy: { server: process.env.RIVERSIDE_BROWSER_PROXY } }
+    : {}),
+});
+const headers = {
+  'access-control-allow-origin': base.origin,
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'content-type',
+};
+
+try {
+  for (const [width, moveAway] of [[390, false], [1280, false], [1280, true]]) {
+    const context = await browser.newContext({
+      viewport: { width, height: 850 },
+      ignoreHTTPSErrors: Boolean(process.env.RIVERSIDE_BROWSER_PROXY),
+      serviceWorkers: 'block',
+    });
+    let release = () => {};
+    const pending = new Promise((resolve) => { release = resolve; });
+    let posts = 0;
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(12_000);
+      await context.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.pathname === '/api/donations/interest') {
+          if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+          if (request.method() !== 'POST') return route.abort();
+          posts += 1;
+          assert.deepEqual(request.postDataJSON(), { email: 'visitor@example.test', amount: '50' });
+          if (posts === 1) return route.fulfill({ status: 503, headers, json: { message: 'Please try again.' } });
+          await pending;
+          return route.fulfill({ headers, json: { submitted: true } });
+        }
+        return request.method() === 'GET' && url.origin === base.origin ? route.continue() : route.abort();
+      });
+      await page.goto(new URL('/donation-drive', base).href, { waitUntil: 'domcontentloaded' });
+      const email = page.getByLabel('Email address', { exact: true });
+      const amount = page.getByLabel('Pledged amount (R)', { exact: true });
+      const submit = page.getByRole('button', { name: 'Submit interest', exact: true });
+      await submit.press('Enter');
+      assert.equal(await email.evaluate((el) => el === document.activeElement && !el.validity.valid), true);
+      assert.equal(posts, 0);
+      await email.fill('visitor@example.test');
+      await amount.fill('50');
+      await submit.press('Enter');
+      await page.getByRole('alert').waitFor();
+      assert.equal(await email.inputValue(), 'visitor@example.test');
+      assert.equal(await amount.inputValue(), '50');
+      assert.equal(posts, 1);
+
+      await submit.press('Enter');
+      const busy = page.getByRole('button', { name: 'Submitting...', exact: true });
+      await busy.waitFor();
+      assert.equal(await busy.isDisabled(), true);
+      const outside = page.getByRole('link', { name: 'Skip to main content', exact: true });
+      if (moveAway) await outside.focus();
+      release();
+      const confirmation = page.getByRole('status').filter({ hasText: 'Your interest has been sent' });
+      await confirmation.waitFor();
+      assert.equal(await (moveAway ? outside : confirmation).evaluate((el) => el === document.activeElement), true);
+      assert.equal(await email.count(), 0);
+      assert.equal(posts, 2);
+      console.log(`Donation interest at ${width}px: ${moveAway ? 'outside focus preserved' : 'confirmation focused'}`);
+    } finally {
+      release();
+      await context.close();
+    }
+  }
+} finally {
+  await browser.close();
+}
