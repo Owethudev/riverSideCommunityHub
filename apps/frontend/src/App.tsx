@@ -291,9 +291,15 @@ function DonationDrive() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  const shouldFocusConfirmation = useRef(false);
+  useEffect(() => {
+    if (submitted && shouldFocusConfirmation.current) confirmation.current?.focus();
+  }, [submitted]);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting) return;
+    const form = event.currentTarget;
     setSubmitting(true);
     setError(null);
     try {
@@ -303,6 +309,8 @@ function DonationDrive() {
         body: JSON.stringify({ email, amount }),
       });
       await readApiResponse<{ submitted: boolean }>(response);
+      const active = document.activeElement;
+      shouldFocusConfirmation.current = active === document.body || form.contains(active);
       setSubmitted(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to submit your interest.');
@@ -311,7 +319,7 @@ function DonationDrive() {
     }
   };
   return <Page title="Donation Drive" description="Support local initiatives by contributing requested goods or funds.">
-    {submitted ? <p role="status" className="rounded border border-green-200 bg-green-50 p-6 text-green-800">Thank you. Your interest has been sent to the Riverside Community Hub team.</p> : <FormCard title="Register your interest" onSubmit={submit}><label className="block"><span className="font-medium">Email address</span><input required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="email" /></label><label className="block"><span className="font-medium">Pledged amount (R)</span><input required min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="number" inputMode="decimal" /></label>{error && <ErrorState message={error} />}<SubmitButton busy={submitting}>Submit interest</SubmitButton></FormCard>}
+    {submitted ? <p ref={confirmation} tabIndex={-1} role="status" className="rounded border border-green-200 bg-green-50 p-6 text-green-800">Thank you. Your interest has been sent to the Riverside Community Hub team.</p> : <FormCard title="Register your interest" onSubmit={submit}><label className="block"><span className="font-medium">Email address</span><input required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="email" /></label><label className="block"><span className="font-medium">Pledged amount (R)</span><input required min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="number" inputMode="decimal" /></label>{error && <ErrorState message={error} />}<SubmitButton busy={submitting}>Submit interest</SubmitButton></FormCard>}
   </Page>;
 }
 
@@ -642,7 +650,7 @@ function EventForm({ onPosted }: { onPosted?: () => void }) {
 }
 
 function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) { return <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="submit" disabled={busy} aria-busy={busy}>{busy && <span className="button-spinner" aria-hidden="true" />}{busy ? 'Submitting...' : children}</button>; }
-function FormCard({ title, children, onSubmit }: { title: string; children: ReactNode; onSubmit?: (event: FormEvent) => void }) { return <form className="form-card max-w-lg space-y-4" onSubmit={onSubmit ?? ((event) => event.preventDefault())}><span className="section-label">FORM / ACTION</span><h2>{title}</h2>{children}</form>; }
+function FormCard({ title, children, onSubmit }: { title: string; children: ReactNode; onSubmit?: (event: FormEvent<HTMLFormElement>) => void }) { return <form className="form-card max-w-lg space-y-4" onSubmit={onSubmit ?? ((event) => event.preventDefault())}><span className="section-label">FORM / ACTION</span><h2>{title}</h2>{children}</form>; }
 function LoadingState() { return <p role="status" className="state state--loading">Loading...</p>; }
 
 function PublicLoadingState() {
