@@ -76,10 +76,20 @@ try {
         assert.ok(await isFocused(main), 'Entering the login page should focus main');
         await page.keyboard.press('Tab');
         assert.ok(await isFocused(main.getByLabel('Email address', { exact: true })), 'Next Tab should enter the login form');
+        await toggle.press('Enter');
+        await facilities.focus();
         await page.goBack();
-        await facilities.waitFor({ state: 'hidden' });
         await main.getByRole('heading', { name: 'Facilities and equipment' }).waitFor();
-        assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+        await facilities.waitFor({ state: 'hidden' });
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'Back closes an open mobile menu');
+        assert.ok(await isFocused(main), 'Focus moves from the dismissed menu into the previous page');
+
+        await toggle.press('Enter');
+        await page.goForward();
+        await main.getByRole('heading', { name: 'Log in', exact: true }).waitFor();
+        await facilities.waitFor({ state: 'hidden' });
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'Forward closes an open mobile menu');
+        assert.ok(await isFocused(toggle), 'History navigation does not move focus from the visible toggle');
       } else {
         assert.ok(await isFocused(facilities), 'Desktop focus stays on the visible navigation link');
       }

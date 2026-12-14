@@ -48,14 +48,24 @@ function Layout() {
   const { key: locationKey } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
+  const mainNavigation = useRef<HTMLElement>(null);
+  const lastLocationKey = useRef(locationKey);
   const mainContent = useRef<HTMLElement>(null);
   const mobileNavigationPending = useRef(false);
   useEffect(() => {
-    if (mobileNavigationPending.current) {
+    if (lastLocationKey.current === locationKey) return;
+    lastLocationKey.current = locationKey;
+
+    const focusWasInMobileMenu = menuOpen &&
+      Boolean(menuToggle.current?.getClientRects().length) &&
+      mainNavigation.current?.contains(document.activeElement);
+
+    if (menuOpen) setMenuOpen(false);
+    if (mobileNavigationPending.current || focusWasInMobileMenu) {
       mobileNavigationPending.current = false;
       mainContent.current?.focus();
     }
-  }, [locationKey]);
+  }, [locationKey, menuOpen]);
   const closeMenuOnNavigation = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     mobileNavigationPending.current = menuOpen && Boolean(menuToggle.current?.getClientRects().length);
@@ -92,7 +102,7 @@ function Layout() {
         </div>
       </header>
       <div className="app-layout">
-        <aside id="main-navigation" aria-label="Main navigation" onKeyDown={closeMenuOnEscape} className={`main-nav ${menuOpen ? 'main-nav--open' : ''}`}>
+        <aside id="main-navigation" ref={mainNavigation} aria-label="Main navigation" onKeyDown={closeMenuOnEscape} className={`main-nav ${menuOpen ? 'main-nav--open' : ''}`}>
           <NavigationGroup title="Public" items={navigation.public} onNavigate={closeMenuOnNavigation} />
           {!user && <NavigationGroup title="Account" items={accountNavigation} onNavigate={closeMenuOnNavigation} />}
           <NavigationGroup title="Member" items={navigation.member} onNavigate={closeMenuOnNavigation} />
