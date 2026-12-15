@@ -44,10 +44,15 @@ try {
         }
         return target.origin === base.origin ? route.continue() : route.abort();
       });
+      const photoRequests = [];
+      page.on('request', (req) => {
+        if (new URL(req.url()).pathname.startsWith('/images/')) photoRequests.push(new URL(req.url()).pathname);
+      });
       await page.goto(new URL('/facilities', base).href);
       const first = page.getByRole('button', { name: 'View image of Riverside Meeting Room', exact: true });
       const second = page.getByRole('button', { name: 'View image of Community Hall', exact: true });
       await first.waitFor();
+      assert.deepEqual(photoRequests, [], 'Photos should not load until opened');
       assert.equal(await first.innerText(), 'View image', 'Visible text stays unchanged');
       assert.equal(await page.getByRole('button', { name: 'View image', exact: true }).count(), 0);
       const dialog = page.getByRole('dialog', { name: 'Riverside Meeting Room image' });
@@ -72,6 +77,8 @@ try {
       const poster = dialog.getByRole('img', { name: 'Riverside Meeting Room' });
       assert.equal(await poster.getAttribute('src'), '/images/meetingRoom.jpg');
       await page.waitForFunction(() => document.querySelector('dialog[open] img')?.naturalWidth > 0);
+      assert.equal(new URL(await poster.evaluate((el) => el.currentSrc)).pathname, '/images/meetingRoom.webp');
+      assert.deepEqual([...new Set(photoRequests)], ['/images/meetingRoom.webp']);
       const box = await dialog.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width, 'Dialog fits the viewport');
       await close.click();
@@ -80,7 +87,10 @@ try {
 
       await second.click();
       const otherDialog = page.getByRole('dialog', { name: 'Community Hall image' });
-      await otherDialog.getByRole('img', { name: 'Community Hall' }).waitFor();
+      const otherPoster = otherDialog.getByRole('img', { name: 'Community Hall' });
+      await otherPoster.waitFor();
+      await page.waitForFunction(() => document.querySelector('dialog[open] img')?.naturalWidth > 0);
+      assert.equal(new URL(await otherPoster.evaluate((el) => el.currentSrc)).pathname, '/images/communityHall.webp');
       await otherDialog.getByRole('button', { name: 'Close', exact: true }).click();
       await otherDialog.waitFor({ state: 'hidden' });
       assert.equal(await second.evaluate((el) => el === document.activeElement), true);
