@@ -2,7 +2,7 @@ import { facilityImages, type FacilityImage } from './lib/facilityImages';
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 /* eslint-disable no-control-regex */
 import type { FormEvent, KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import type { Booking, CommunityEvent, Notification, Resource } from '@riverside/shared';
@@ -432,29 +432,48 @@ function Bookings({ create = false }: { create?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [formMinimized, setFormMinimized] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const load = (page = bookingPage) => {
-    if (!session) return;
-    const headers = { Authorization: `Bearer ${session.access_token}` };
+  const [historyState, setHistoryState] = useState<
+    { status: 'loading' | 'ready' } | { status: 'error'; message: string }
+  >({ status: 'loading' });
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const accessToken = session?.access_token;
+  const load = useCallback((page: number, signal: AbortSignal) => {
+    if (!accessToken) return;
+    const headers = { Authorization: `Bearer ${accessToken}` };
+    setHistoryState({ status: 'loading' });
     void Promise.all([
-      fetch(`${env.VITE_API_URL}/api/bookings?page=${page}&page_size=20`, { headers }),
-      fetch(`${env.VITE_API_URL}/api/resources`, { headers }),
+      fetch(`${env.VITE_API_URL}/api/bookings?page=${page}&page_size=20`, { headers, signal })
+        .then((response) => readApiResponse<{ items: Booking[]; page_size?: number; total?: number; has_more?: boolean }>(response)),
+      fetch(`${env.VITE_API_URL}/api/resources`, { headers, signal })
+        .then((response) => readApiResponse<{ items: Resource[] }>(response)),
     ])
-      .then(async ([bookingResponse, resourceResponse]) => {
-        const bookingResult = await bookingResponse.json() as { items?: Booking[]; page_size?: number; total?: number; has_more?: boolean; error?: string };
-        const resourceResult = await resourceResponse.json() as { items?: Resource[]; error?: string };
-        if (!bookingResponse.ok) throw new Error(bookingResult.error ?? 'Unable to load bookings');
-        if (!resourceResponse.ok) throw new Error(resourceResult.error ?? 'Unable to load resources');
-        setBookings(bookingResult.items ?? []);
+      .then(([bookingResult, resourceResult]) => {
+        if (signal.aborted) return;
+        if (!Array.isArray(bookingResult?.items) || !Array.isArray(resourceResult?.items)) {
+          throw new Error('The booking service returned an incomplete response.');
+        }
+        setBookings(bookingResult.items);
         setBookingPagination({ pageSize: bookingResult.page_size ?? 20, total: bookingResult.total ?? 0, hasMore: bookingResult.has_more ?? false });
-        setResources(resourceResult.items ?? []);
+        setResources(resourceResult.items);
+        setHistoryState({ status: 'ready' });
       })
-      .catch((reason: Error) => {
-        setBookings([]);
-        setResources([]);
-        setError(reason.message);
+      .catch((reason: unknown) => {
+        if (signal.aborted) return;
+        setHistoryState({ status: 'error', message: reason instanceof Error ? reason.message : 'Unable to load bookings.' });
       });
+  }, [accessToken]);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(bookingPage, controller.signal);
+    return () => controller.abort();
+  }, [bookingPage, historyRevision, load]);
+  const refreshHistory = () => setHistoryRevision((current) => current + 1);
+  const retryHistory = () => {
+    historyHeading.current?.focus();
+    setHistoryState({ status: 'loading' });
+    refreshHistory();
   };
-  useEffect(() => load(bookingPage), [session, bookingPage]);
   const start = new Date(startsAt);
   const end = new Date(endsAt);
   const availabilityUrl = resourceId && end > start
@@ -498,18 +517,30 @@ function Bookings({ create = false }: { create?: boolean }) {
       setMessage('Booking request submitted.');
       setCellphone('');
       setNotes('');
-      load();
+      refreshHistory();
     } catch {
       setError('Unable to reach the booking service. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
-  const cancel = async (id: string) => { if (!session) return; const response = await fetch(`${env.VITE_API_URL}/api/bookings/${id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } }); if (!response.ok) { const body = await response.json() as { error?: string }; setError(body.error ?? 'Unable to cancel booking'); return; } setMessage('Booking cancelled.'); load(); };
+  const cancel = async (id: string) => { if (!session) return; const response = await fetch(`${env.VITE_API_URL}/api/bookings/${id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } }); if (!response.ok) { const body = await response.json() as { error?: string }; setError(body.error ?? 'Unable to cancel booking'); return; } setMessage('Booking cancelled.'); refreshHistory(); };
   if (loading) return <LoadingState />;
   if (!user) return <Navigate to="/login" replace />;
-  if (!create) return <Page title="My bookings" description="Review your current and past bookings."><div className="flex justify-end"><NavLink className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" to="/member/bookings/new">Create a booking</NavLink></div>{error && <ErrorState message={error} />}<section><h2 className="text-xl font-semibold">Booking history</h2>{bookings.length === 0 ? <EmptyState message="You have no bookings." /> : <><div className="mt-3 space-y-3">{bookings.map((booking) => <article className="rounded border border-slate-200 bg-white p-4" key={booking.id}><h3 className="font-semibold">{booking.resource?.name ?? 'Resource'}</h3><p>{new Date(booking.starts_at).toLocaleString()} to {new Date(booking.ends_at).toLocaleString()}</p><p className="text-sm text-slate-600">Status: {booking.status}</p>{booking.status === 'pending' && <button className="mt-3 rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void cancel(booking.id)}>Cancel request</button>}</article>)}</div><PaginationControls page={bookingPage} {...bookingPagination} onPageChange={setBookingPage} /></>}</section></Page>;
-  return <Page title="My bookings" description="Request a resource and manage your pending bookings.">{error && <ErrorState message={error} />}{formMinimized ? <button className="rounded border border-slate-400 px-4 py-2" type="button" onClick={() => setFormMinimized(false)}>Restore booking form</button> : <FormCard title="Request a booking" onSubmit={submit}><div className="flex justify-end"><button className="text-sm underline" type="button" onClick={() => setFormMinimized(true)}>Minimize form</button></div><label className="block"><span className="font-medium">Resource</span><select required value={resourceId} onChange={(event) => setResourceId(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2"><option value="">Select a resource</option>{resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></label><label className="block"><span className="font-medium">Starts</span><input required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Ends</span><input required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Cellphone number</span><input required type="tel" inputMode="tel" autoComplete="tel" value={cellphone} onChange={(event) => setCellphone(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" placeholder="e.g. +27 82 123 4567" /></label>{availabilityUrl && session && <BookingAvailability key={availabilityUrl} url={availabilityUrl} accessToken={session.access_token} />}<label className="block"><span className="font-medium">Notes</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>{message && <p role="status" className="text-green-700">{message}</p>}<SubmitButton busy={submitting}>Submit request</SubmitButton></FormCard>}<section><h2 className="text-xl font-semibold">Booking history</h2>{bookings.length === 0 ? <EmptyState message="You have no bookings." /> : <div className="mt-3 space-y-3">{bookings.map((booking) => <article className="rounded border border-slate-200 bg-white p-4" key={booking.id}><h3 className="font-semibold">{booking.resource?.name ?? 'Resource'}</h3><p>{new Date(booking.starts_at).toLocaleString()} to {new Date(booking.ends_at).toLocaleString()}</p><p className="text-sm text-slate-600">Status: {booking.status}</p>{booking.status === 'pending' && <button className="mt-3 rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void cancel(booking.id)}>Cancel request</button>}</article>)}</div>}</section></Page>;
+  const history = <section>
+    <h2 ref={historyHeading} tabIndex={-1} className="text-xl font-semibold">Booking history</h2>
+    {historyState.status === 'loading' && <LoadingState />}
+    {historyState.status === 'error' && <>
+      <ErrorState message={historyState.message} />
+      <button className="button button--small mt-2" type="button" onClick={retryHistory}>Try again</button>
+    </>}
+    {historyState.status === 'ready' && (bookings.length === 0 ? <EmptyState message="You have no bookings." /> : <>
+      <div className="mt-3 space-y-3">{bookings.map((booking) => <article className="rounded border border-slate-200 bg-white p-4" key={booking.id}><h3 className="font-semibold">{booking.resource?.name ?? 'Resource'}</h3><p>{new Date(booking.starts_at).toLocaleString()} to {new Date(booking.ends_at).toLocaleString()}</p><p className="text-sm text-slate-600">Status: {booking.status}</p>{booking.status === 'pending' && <button className="mt-3 rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void cancel(booking.id)}>Cancel request</button>}</article>)}</div>
+      {!create && <PaginationControls page={bookingPage} {...bookingPagination} onPageChange={setBookingPage} />}
+    </>)}
+  </section>;
+  if (!create) return <Page title="My bookings" description="Review your current and past bookings."><div className="flex justify-end"><NavLink className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" to="/member/bookings/new">Create a booking</NavLink></div>{error && <ErrorState message={error} />}{history}</Page>;
+  return <Page title="My bookings" description="Request a resource and manage your pending bookings.">{error && <ErrorState message={error} />}{formMinimized ? <button className="rounded border border-slate-400 px-4 py-2" type="button" onClick={() => setFormMinimized(false)}>Restore booking form</button> : <FormCard title="Request a booking" onSubmit={submit}><div className="flex justify-end"><button className="text-sm underline" type="button" onClick={() => setFormMinimized(true)}>Minimize form</button></div><label className="block"><span className="font-medium">Resource</span><select required value={resourceId} onChange={(event) => setResourceId(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2"><option value="">Select a resource</option>{resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></label><label className="block"><span className="font-medium">Starts</span><input required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Ends</span><input required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Cellphone number</span><input required type="tel" inputMode="tel" autoComplete="tel" value={cellphone} onChange={(event) => setCellphone(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" placeholder="e.g. +27 82 123 4567" /></label>{availabilityUrl && session && <BookingAvailability key={availabilityUrl} url={availabilityUrl} accessToken={session.access_token} />}<label className="block"><span className="font-medium">Notes</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>{message && <p role="status" className="text-green-700">{message}</p>}<SubmitButton busy={submitting}>Submit request</SubmitButton></FormCard>}{history}</Page>;
 }
 
 function BookingAvailability({ url, accessToken }: { url: string; accessToken: string }) {
