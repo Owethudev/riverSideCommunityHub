@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
+import { setTimeout } from 'node:timers/promises';
 import { URL } from 'node:url';
 import { chromium } from 'playwright';
 
@@ -92,7 +93,7 @@ try {
       assert.equal(await page.getByRole('button', { name: 'Submit request' }).isEnabled(), true);
       await ends.fill('2030-07-01T13:00');
       await busy.waitFor();
-      for (let attempt = 0; attempt < 100 && !checks.includes(13); attempt++) await new Promise((resolve) => setTimeout(resolve, 20));
+      for (let attempt = 0; attempt < 100 && !checks.includes(13); attempt++) await setTimeout(20);
       assert.ok(checks.includes(13));
       await ends.fill('2030-07-01T14:00');
       const conflict = page.getByText('This resource has an active booking in the selected range.', { exact: true });
