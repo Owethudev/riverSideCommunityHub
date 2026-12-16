@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "test:browser": "node test/browser/facility-image.mjs && node test/browser/mobile-menu.mjs && node test/browser/not-found.mjs && node test/browser/skip-link.mjs && node test/browser/public-retry.mjs && node test/browser/donation-interest.mjs",
-    "test:browser:booking": "node test/browser/booking-availability.mjs",
+    "test:browser:booking": "node test/browser/booking-availability.mjs && node test/browser/booking-history.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
