@@ -16,7 +16,7 @@ test('guests can load a genuinely empty Facilities listing without credentials',
 test('a Facilities retry can succeed after a temporary failure without dropping member authorization', async (t) => {
   let attempts = 0;
   const mock = t.mock.method(globalThis, 'fetch', async () =>
-    ++attempts === 1 ? new Response(null, { status: 503 }) : Response.json({ items: [sample] }),
+    ++attempts === 1 ? new Response(null, { status: 500 }) : Response.json({ items: [sample] }),
   );
   const signal = new AbortController().signal;
   await assert.rejects(loadPublicResources(base, signal, 'fixture-token'), /Could not load facilities/);

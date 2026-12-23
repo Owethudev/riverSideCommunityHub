@@ -15,7 +15,7 @@ test('a successful request with no events returns an empty list', async (t) => {
 test('a transient server failure rejects and a fresh request can succeed', async (t) => {
   let attempts = 0;
   t.mock.method(globalThis, 'fetch', async () =>
-    ++attempts === 1 ? new Response(null, { status: 503 }) : Response.json({ items: [sample] }),
+    ++attempts === 1 ? new Response(null, { status: 500 }) : Response.json({ items: [sample] }),
   );
   const controller = new AbortController();
   await assert.rejects(loadPublicEvents(base, controller.signal), /Could not load upcoming events/);

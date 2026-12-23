@@ -43,6 +43,7 @@ try {
         page.setDefaultTimeout(8_000);
         await page.clock.install();
         let requests = 0;
+        let autoRecovery = false;
         let release = () => {};
         const delayedResponse = new Promise((resolve) => { release = resolve; });
         await page.route('**/*', async (route) => {
@@ -52,7 +53,7 @@ try {
           if (url.pathname === item.api) {
             requests += 1;
             const headers = { 'access-control-allow-origin': base.origin };
-            if (requests === 1) return route.fulfill({ status: 503, headers });
+            if (requests === 1) return route.fulfill({ status: autoRecovery ? 503 : 500, headers });
             await delayedResponse;
             return route.fulfill({ json: { items: [] }, headers });
           }
@@ -84,6 +85,15 @@ try {
         assert.equal(await page.getByRole('status').filter({ hasText: 'The server may be starting up.' }).count(), 0);
         assert.equal(requests, 2);
         console.log(`Public retry keeps focus: ${item.path} at ${width}px`);
+
+        autoRecovery = true;
+        requests = 0;
+        await page.reload();
+        await page.getByRole('status').filter({ hasText: 'Loading...' }).waitFor();
+        await page.locator('.state--empty').filter({ hasText: item.empty }).waitFor({ timeout: 12_000 });
+        assert.equal(requests, 2, 'A temporary gateway failure should recover without a click');
+        assert.equal(await retry.isVisible(), false);
+        console.log(`Public cold start recovers automatically: ${item.path} at ${width}px`);
       } finally {
         await context.close();
       }
