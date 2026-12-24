@@ -376,20 +376,91 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
 
 function MemberDashboard() {
   const { loading, user, session } = useAuth();
-  const [profile, setProfile] = useState<{ membership_expires_at: string } | null>(null);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const accessToken = session?.access_token;
+  const [membership, setMembership] = useState<
+    { status: 'loading' | 'error' } | { status: 'ready'; expiresAt: string }
+  >({ status: 'loading' });
+  const [notifications, setNotifications] = useState<
+    { status: 'loading' | 'error' } | { status: 'ready'; items: Notification[] }
+  >({ status: 'loading' });
+  const [membershipRevision, setMembershipRevision] = useState(0);
+  const [notificationRevision, setNotificationRevision] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const notificationHeading = useRef<HTMLHeadingElement>(null);
+
   useEffect(() => {
-    if (!session) return;
-    const headers = { Authorization: `Bearer ${session.access_token}` };
-    void Promise.all([
-      fetch(`${env.VITE_API_URL}/api/profile`, { headers }).then((response) => readApiResponse<{ membership_expires_at: string }>(response)),
-      fetch(`${env.VITE_API_URL}/api/notifications`, { headers }).then((response) => readApiResponse<{ items?: Notification[] }>(response)),
-    ]).then(([nextProfile, nextNotifications]) => { setProfile(nextProfile); setNotifications(nextNotifications.items ?? []); }).catch(() => { setProfile(null); setNotifications([]); });
-  }, [session]);
+    if (!accessToken) return;
+    const controller = new AbortController();
+    setMembership({ status: 'loading' });
+    void fetch(`${env.VITE_API_URL}/api/profile`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
+    })
+      .then((response) => readApiResponse<{ membership_expires_at?: unknown } | null>(response))
+      .then((profile) => {
+        if (controller.signal.aborted) return;
+        const expiresAt = profile?.membership_expires_at;
+        if (typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt))) {
+          throw new Error('Incomplete membership details');
+        }
+        setMembership({ status: 'ready', expiresAt });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setMembership({ status: 'error' });
+      });
+    return () => controller.abort();
+  }, [accessToken, membershipRevision]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    const controller = new AbortController();
+    setNotifications({ status: 'loading' });
+    void fetch(`${env.VITE_API_URL}/api/notifications`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
+    })
+      .then((response) => readApiResponse<{ items?: Notification[] } | null>(response))
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(result?.items)) throw new Error('Incomplete notifications response');
+        setNotifications({ status: 'ready', items: result.items });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setNotifications({ status: 'error' });
+      });
+    return () => controller.abort();
+  }, [accessToken, notificationRevision]);
+
   if (loading) return <LoadingState />;
   if (!user) return <Navigate to="/login" replace />;
-  const daysRemaining = profile ? Math.ceil((Date.parse(profile.membership_expires_at) - Date.now()) / 86400000) : null;
-  return <Page title="Member dashboard" description="A summary of your community hub activity.">{daysRemaining !== null && daysRemaining <= 30 && <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-4 text-amber-900">Your membership expires in {Math.max(daysRemaining, 0)} days.</p>}<section className="rounded border border-slate-200 bg-white p-6"><h2 className="text-xl font-semibold">Notifications</h2>{notifications.length === 0 ? <EmptyState message="You have no notifications." /> : <ul className="mt-3 space-y-3">{notifications.slice(0, 5).map((notification) => <li className="border-b border-slate-200 pb-3" key={notification.id}><strong>{notification.title}</strong><p className="text-slate-600">{notification.message}</p></li>)}</ul>}</section></Page>;
+  const daysRemaining = membership.status === 'ready'
+    ? Math.ceil((Date.parse(membership.expiresAt) - Date.now()) / 86400000)
+    : null;
+  return <Page title="Member dashboard" description="A summary of your community hub activity." headingRef={heading}>
+    {membership.status === 'loading' && <p role="status" className="state state--loading">Loading membership details...</p>}
+    {membership.status === 'error' && <div>
+      <ErrorState message="Unable to load membership details." />
+      <button className="button button--small mt-2" type="button" onClick={() => {
+        heading.current?.focus();
+        setMembership({ status: 'loading' });
+        setMembershipRevision((current) => current + 1);
+      }}>Retry membership details</button>
+    </div>}
+    {daysRemaining !== null && daysRemaining <= 30 && <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-4 text-amber-900">Your membership expires in {Math.max(daysRemaining, 0)} days.</p>}
+    <section className="rounded border border-slate-200 bg-white p-6">
+      <h2 ref={notificationHeading} tabIndex={-1} className="text-xl font-semibold">Notifications</h2>
+      {notifications.status === 'loading' && <LoadingState />}
+      {notifications.status === 'error' && <>
+        <ErrorState message="Unable to load notifications." />
+        <button className="button button--small mt-2" type="button" onClick={() => {
+          notificationHeading.current?.focus();
+          setNotifications({ status: 'loading' });
+          setNotificationRevision((current) => current + 1);
+        }}>Try again</button>
+      </>}
+      {notifications.status === 'ready' && (notifications.items.length === 0
+        ? <EmptyState message="You have no notifications." />
+        : <ul className="mt-3 space-y-3">{notifications.items.slice(0, 5).map((notification) => <li className="border-b border-slate-200 pb-3" key={notification.id}><strong>{notification.title}</strong><p className="text-slate-600">{notification.message}</p></li>)}</ul>)}
+    </section>
+  </Page>;
 }
 function Profile() {
   const { session, loading, user } = useAuth();
