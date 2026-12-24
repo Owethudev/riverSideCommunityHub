@@ -77,4 +77,5 @@ if the frontend is not at `http://localhost:5173`. For the availability test,
 start the frontend development server with a loopback `API_URL` and set
 `RIVERSIDE_BROWSER_API_URL` to that same URL if it differs from the frontend URL.
 Run `npm run test:browser:booking -w @riverside/frontend` against that server.
-The booking test supplies its own member and API responses; it does not need a real login.
+The booking and account-form tests supply their own local member and API responses;
+no real login or account creation is needed.

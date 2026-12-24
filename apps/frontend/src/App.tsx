@@ -336,29 +336,35 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (submitting) return;
     setSubmitting(true);
+    setMessage(null);
+    setError(null);
     try {
       if (signUp) {
         const result = await auth.signUp(email, password, fullName);
         setMessage(result.needsEmailConfirmation ? 'Check your email to verify your account.' : 'Account created.');
+        setPassword('');
       } else {
         await auth.signIn(email, password);
         navigate('/member/dashboard');
       }
-    } catch { /* AuthContext exposes the user-facing error. */ } finally {
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to complete the request. Please try again.');
+    } finally {
       setSubmitting(false);
     }
   };
   return <Page title={signUp ? 'Create an account' : 'Log in'} {...(signUp ? { description: 'Join Riverside Community Hub to manage your community activity.' } : {})}>
     <FormCard title={signUp ? 'Account details' : 'Your details'} onSubmit={submit}>
-      {signUp && <label className="block"><span className="font-medium">Full name</span><input required value={fullName} onChange={(event) => setFullName(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="text" /></label>}
-      <label className="block"><span className="font-medium">Email address</span><input required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="email" /></label>
-      <label className="block"><span className="font-medium">Password</span><input required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="password" /></label>
-      {auth.error && <ErrorState message={auth.error} />}
+      {signUp && <label className="block"><span className="font-medium">Full name</span><input required value={fullName} onChange={(event) => setFullName(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="text" autoComplete="name" /></label>}
+      <label className="block"><span className="font-medium">Email address</span><input required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="email" autoComplete="email" /></label>
+      <label className="block"><span className="font-medium">Password</span><input required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="password" autoComplete={signUp ? "new-password" : "current-password"} /></label>
+      {error && <ErrorState message={error} />}
       {message && <p role="status" className="text-green-700">{message}</p>}
       <SubmitButton busy={submitting}>{signUp ? 'Create account' : 'Log in'}</SubmitButton>
     </FormCard>
@@ -771,5 +777,5 @@ function ErrorState({ message }: { message: string }) { return <p role="alert" c
 function PaginationControls({ page, pageSize, total, hasMore, onPageChange }: { page: number; pageSize: number; total: number; hasMore: boolean; onPageChange: (page: number) => void }) { return <nav className="pagination" aria-label="Pagination"><span>Page {page} of {Math.max(1, Math.ceil(total / pageSize))}</span><div><button type="button" disabled={page === 1} onClick={() => onPageChange(page - 1)}>Previous</button><button type="button" disabled={!hasMore} onClick={() => onPageChange(page + 1)}>Next</button></div></nav>; }
 
 export function App() {
-  return <Routes><Route element={<Layout />}><Route index element={<Home />} /><Route path="facilities" element={<Facilities />} /><Route path="donation-drive" element={<DonationDrive />} /><Route path="login" element={<AuthPage />} /><Route path="sign-up" element={<AuthPage signUp />} /><Route path="member/dashboard" element={<MemberDashboard />} /><Route path="member/profile" element={<Profile />} /><Route path="member/bookings" element={<Bookings />} />{Object.keys(staffPages).map((path) => <Route key={path} path={path.replace(/^/, '').replace(/^\//, '')} element={<StaffPage path={path} />} />)}<Route path="*" element={<NotFound />} /></Route></Routes>;
+  return <Routes><Route element={<Layout />}><Route index element={<Home />} /><Route path="facilities" element={<Facilities />} /><Route path="donation-drive" element={<DonationDrive />} /><Route path="login" element={<AuthPage key="login" />} /><Route path="sign-up" element={<AuthPage key="signup" signUp />} /><Route path="member/dashboard" element={<MemberDashboard />} /><Route path="member/profile" element={<Profile />} /><Route path="member/bookings" element={<Bookings />} />{Object.keys(staffPages).map((path) => <Route key={path} path={path.replace(/^/, '').replace(/^\//, '')} element={<StaffPage path={path} />} />)}<Route path="*" element={<NotFound />} /></Route></Routes>;
 }
