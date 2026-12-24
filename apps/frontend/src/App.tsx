@@ -437,6 +437,11 @@ function Bookings({ create = false }: { create?: boolean }) {
   >({ status: 'loading' });
   const [historyRevision, setHistoryRevision] = useState(0);
   const historyHeading = useRef<HTMLHeadingElement>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const cancellationInFlight = useRef(false);
+  const [cancellationFeedback, setCancellationFeedback] = useState<
+    { status: 'error' | 'success'; message: string } | null
+  >(null);
   const accessToken = session?.access_token;
   const load = useCallback((page: number, signal: AbortSignal) => {
     if (!accessToken) return;
@@ -524,18 +529,54 @@ function Bookings({ create = false }: { create?: boolean }) {
       setSubmitting(false);
     }
   };
-  const cancel = async (id: string) => { if (!session) return; const response = await fetch(`${env.VITE_API_URL}/api/bookings/${id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } }); if (!response.ok) { const body = await response.json() as { error?: string }; setError(body.error ?? 'Unable to cancel booking'); return; } setMessage('Booking cancelled.'); refreshHistory(); };
+  const cancel = async (id: string, trigger: HTMLButtonElement) => {
+    if (!session || cancellationInFlight.current) return;
+    cancellationInFlight.current = true;
+    setCancellingId(id);
+    setCancellationFeedback(null);
+    try {
+      const response = await fetch(`${env.VITE_API_URL}/api/bookings/${encodeURIComponent(id)}/cancel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: unknown } | null;
+        setCancellationFeedback({
+          status: 'error',
+          message: typeof body?.error === 'string' && body.error
+            ? body.error
+            : 'Unable to cancel booking. Please refresh the page and check its status.',
+        });
+        return;
+      }
+      const body = await response.json() as { id?: string; status?: string } | null;
+      if (body?.id !== id || body.status !== 'cancelled') throw new Error('Incomplete cancellation response');
+      setCancellationFeedback({ status: 'success', message: 'Booking cancelled.' });
+      if (document.activeElement === trigger) historyHeading.current?.focus();
+      refreshHistory();
+    } catch {
+      setCancellationFeedback({
+        status: 'error',
+        message: 'Unable to confirm cancellation. Refresh this page to check your booking before trying again.',
+      });
+    } finally {
+      cancellationInFlight.current = false;
+      setCancellingId(null);
+    }
+  };
   if (loading) return <LoadingState />;
   if (!user) return <Navigate to="/login" replace />;
   const history = <section>
     <h2 ref={historyHeading} tabIndex={-1} className="text-xl font-semibold">Booking history</h2>
+    {cancellationFeedback?.status === 'error' && <ErrorState message={cancellationFeedback.message} />}
+    {cancellationFeedback?.status === 'success' && <p role="status" className="text-green-700">{cancellationFeedback.message}</p>}
     {historyState.status === 'loading' && <LoadingState />}
     {historyState.status === 'error' && <>
       <ErrorState message={historyState.message} />
       <button className="button button--small mt-2" type="button" onClick={retryHistory}>Try again</button>
     </>}
     {historyState.status === 'ready' && (bookings.length === 0 ? <EmptyState message="You have no bookings." /> : <>
-      <div className="mt-3 space-y-3">{bookings.map((booking) => <article className="rounded border border-slate-200 bg-white p-4" key={booking.id}><h3 className="font-semibold">{booking.resource?.name ?? 'Resource'}</h3><p>{new Date(booking.starts_at).toLocaleString()} to {new Date(booking.ends_at).toLocaleString()}</p><p className="text-sm text-slate-600">Status: {booking.status}</p>{booking.status === 'pending' && <button className="mt-3 rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void cancel(booking.id)}>Cancel request</button>}</article>)}</div>
+      <div className="mt-3 space-y-3">{bookings.map((booking) => <article className="rounded border border-slate-200 bg-white p-4" key={booking.id}><h3 className="font-semibold">{booking.resource?.name ?? 'Resource'}</h3><p>{new Date(booking.starts_at).toLocaleString()} to {new Date(booking.ends_at).toLocaleString()}</p><p className="text-sm text-slate-600">Status: {booking.status}</p>{booking.status === 'pending' && <button className="mt-3 rounded border border-slate-400 px-3 py-1 aria-disabled:opacity-50" type="button" aria-disabled={cancellingId !== null} aria-busy={cancellingId === booking.id} onClick={(event) => void cancel(booking.id, event.currentTarget)}>{cancellingId === booking.id ? 'Cancelling...' : 'Cancel request'}</button>}</article>)}</div>
       {!create && <PaginationControls page={bookingPage} {...bookingPagination} onPageChange={setBookingPage} />}
     </>)}
   </section>;
