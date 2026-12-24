@@ -314,7 +314,10 @@ function DonationDrive() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, amount }),
       });
-      await readApiResponse<{ submitted: boolean }>(response);
+      const result = await readApiResponse<{ submitted?: unknown } | null>(response);
+      if (result?.submitted !== true) {
+        throw new Error('Unable to confirm your donation interest. Please contact the hub before submitting again.');
+      }
       const active = document.activeElement;
       shouldFocusConfirmation.current = active === document.body || form.contains(active);
       setSubmitted(true);
