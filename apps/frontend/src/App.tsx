@@ -394,37 +394,79 @@ function MemberDashboard() {
 function Profile() {
   const { session, loading, user } = useAuth();
   const [fullName, setFullName] = useState('');
+  const [loadState, setLoadState] = useState<
+    { status: 'loading' | 'ready' } | { status: 'error'; message: string }
+  >({ status: 'loading' });
+  const [loadRevision, setLoadRevision] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const accessToken = session?.access_token;
   useEffect(() => {
-    if (!session) return;
-    void fetch(`${env.VITE_API_URL}/api/profile`, { headers: { Authorization: `Bearer ${session.access_token}` } })
-      .then((response) => readApiResponse<{ full_name: string | null }>(response))
-      .then((profile) => setFullName(profile.full_name ?? ''))
-      .catch((reason: Error) => setError(reason.message));
-  }, [session]);
+    if (!accessToken) return;
+    const controller = new AbortController();
+    setLoadState({ status: 'loading' });
+    setMessage(null);
+    setError(null);
+    void fetch(`${env.VITE_API_URL}/api/profile`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal })
+      .then((response) => readApiResponse<{ full_name?: unknown } | null>(response))
+      .then((profile) => {
+        if (controller.signal.aborted) return;
+        if (!profile || (typeof profile.full_name !== 'string' && profile.full_name !== null)) {
+          throw new Error('Unable to load your profile. Please try again.');
+        }
+        setFullName(profile.full_name ?? '');
+        setLoadState({ status: 'ready' });
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoadState({ status: 'error', message: reason instanceof Error ? reason.message : 'Unable to load your profile.' });
+      });
+    return () => controller.abort();
+  }, [accessToken, loadRevision]);
+  const retry = () => {
+    headingRef.current?.focus();
+    setLoadState({ status: 'loading' });
+    setLoadRevision((current) => current + 1);
+  };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!session || saving) return;
+    if (!accessToken || saving || loadState.status !== 'ready') return;
     setSaving(true);
+    setMessage(null);
+    setError(null);
     try {
-      const response = await fetch(`${env.VITE_API_URL}/api/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ full_name: fullName }) });
+      const response = await fetch(`${env.VITE_API_URL}/api/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ full_name: fullName }) });
+      const body = await response.json().catch(() => null) as { error?: unknown; full_name?: unknown } | null;
       if (!response.ok) {
-        const body = await response.json() as { error?: string };
-        setError(body.error ?? 'Unable to save profile.');
-        setMessage(null);
+        setError(typeof body?.error === 'string' && body.error ? body.error : 'Unable to save profile.');
         return;
       }
-      setError(null);
+      if (body?.full_name !== fullName.trim()) throw new Error('Incomplete profile response');
+      setFullName(body.full_name);
       setMessage('Profile saved.');
+    } catch {
+      setError('Unable to confirm your profile update. Please check your connection and try again.');
     } finally {
       setSaving(false);
     }
   };
   if (loading) return <LoadingState />;
   if (!user) return <Navigate to="/login" replace />;
-  return <Page title="My profile" description="Review and update your account details."><FormCard title="Profile details" onSubmit={save}>{error && <ErrorState message={error} />}<label className="block"><span className="font-medium">Full name</span><input required value={fullName} onChange={(event) => setFullName(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="text" /></label>{message && <p role="status">{message}</p>}<SubmitButton busy={saving}>Save changes</SubmitButton></FormCard></Page>;
+  return <Page title="My profile" description="Review and update your account details." headingRef={headingRef}>
+    {loadState.status === 'loading' && <LoadingState />}
+    {loadState.status === 'error' && <>
+      <ErrorState message={loadState.message} />
+      <button className="button button--small" type="button" onClick={retry}>Try again</button>
+    </>}
+    {loadState.status === 'ready' && <FormCard title="Profile details" onSubmit={save}>
+      {error && <ErrorState message={error} />}
+      <label className="block"><span className="font-medium">Full name</span><input required value={fullName} readOnly={saving} onChange={(event) => { setFullName(event.target.value); setMessage(null); setError(null); }} className="mt-1 block w-full rounded border border-slate-300 p-2" type="text" autoComplete="name" /></label>
+      {message && <p role="status">{message}</p>}
+      <SubmitButton busy={saving}>Save changes</SubmitButton>
+    </FormCard>}
+  </Page>;
 }
 function Bookings({ create = false }: { create?: boolean }) {
   const { loading, user, session } = useAuth();
