@@ -21,7 +21,7 @@ const headers = {
 };
 
 try {
-  for (const [width, moveAway] of [[390, false], [1280, false], [1280, true]]) {
+  for (const [width, moveAway, incomplete] of [[390, false, { submitted: false }], [1280, false, {}], [1280, true, null]]) {
     const context = await browser.newContext({
       viewport: { width, height: 850 },
       ignoreHTTPSErrors: Boolean(process.env.RIVERSIDE_BROWSER_PROXY),
@@ -42,6 +42,7 @@ try {
           posts += 1;
           assert.deepEqual(request.postDataJSON(), { email: 'visitor@example.test', amount: '50' });
           if (posts === 1) return route.fulfill({ status: 503, headers, json: { message: 'Please try again.' } });
+          if (posts === 2) return route.fulfill({ status: 200, headers, json: incomplete });
           await pending;
           return route.fulfill({ headers, json: { submitted: true } });
         }
@@ -63,6 +64,17 @@ try {
       assert.equal(posts, 1);
 
       await submit.press('Enter');
+      const unconfirmed = page.getByRole('alert').filter({ hasText: 'Unable to confirm your donation interest' });
+      const receipt = page.getByRole('status').filter({ hasText: 'Your interest has been sent' });
+      await unconfirmed.or(receipt).waitFor();
+      assert.equal(await receipt.count(), 0, 'Incomplete acknowledgement must not display a successful submission');
+      assert.equal(await unconfirmed.isVisible(), true);
+      assert.equal(await email.inputValue(), 'visitor@example.test');
+      assert.equal(await amount.inputValue(), '50');
+      assert.equal(await page.getByText('Your interest has been sent', { exact: false }).count(), 0);
+      assert.equal(posts, 2);
+
+      await submit.press('Enter');
       const busy = page.getByRole('button', { name: 'Submitting...', exact: true });
       await busy.waitFor();
       assert.equal(await busy.isDisabled(), true);
@@ -73,7 +85,7 @@ try {
       await confirmation.waitFor();
       assert.equal(await (moveAway ? outside : confirmation).evaluate((el) => el === document.activeElement), true);
       assert.equal(await email.count(), 0);
-      assert.equal(posts, 2);
+      assert.equal(posts, 3);
       console.log(`Donation interest at ${width}px: ${moveAway ? 'outside focus preserved' : 'confirmation focused'}`);
     } finally {
       release();
