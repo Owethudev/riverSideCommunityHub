@@ -909,7 +909,9 @@ function EventManagement() {
     { status: 'loading' | 'error' } | { status: 'ready'; events: CommunityEvent[] }
   >({ status: 'loading' });
   const [revision, setRevision] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [deleteFeedback, setDeleteFeedback] = useState<{ status: 'success' | 'error'; message: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deletionInFlight = useRef(false);
   const load = () => {
     setEventState({ status: 'loading' });
     setRevision((current) => current + 1);
@@ -931,17 +933,40 @@ function EventManagement() {
   }, [revision]);
   const events = eventState.status === 'ready' ? eventState.events : [];
   const remove = async (eventId: string) => {
-    if (!session) return;
-    setError(null);
-    const response = await fetch(`${env.VITE_API_URL}/api/events/${eventId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${session.access_token}` } });
-    if (!response.ok) {
-      const body = await response.json() as { error?: string };
-      setError(body.error ?? 'Unable to delete community event.');
-      return;
+    if (!session || deletionInFlight.current || eventState.status !== 'ready') return;
+    deletionInFlight.current = true;
+    heading.current?.focus();
+    setDeleting(true);
+    setDeleteFeedback(null);
+    try {
+      const response = await fetch(`${env.VITE_API_URL}/api/events/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!response.ok) {
+        if (response.status >= 500 || response.status === 408) throw new Error('Unconfirmed event deletion');
+        const body = await response.json().catch(() => null) as { error?: unknown } | null;
+        setDeleteFeedback({ status: 'error', message: typeof body?.error === 'string' && body.error
+          ? body.error : 'Unable to delete community event.' });
+        return;
+      }
+      if (response.status !== 204) throw new Error('Unexpected event deletion response');
+      setDeleteFeedback({ status: 'success', message: 'Event deleted.' });
+      load();
+    } catch {
+      setDeleteFeedback({ status: 'error', message: 'Could not confirm event deletion. Check the refreshed list before trying again.' });
+      load();
+    } finally {
+      deletionInFlight.current = false;
+      setDeleting(false);
     }
-    load();
   };
-  return <div className="space-y-6"><EventForm onPosted={load} />{error && <ErrorState message={error} />}<section><h2 ref={heading} tabIndex={-1}>Posted events</h2>{eventState.status === 'loading' && <PublicLoadingState />}{eventState.status === 'error' && <><ErrorState message="Unable to load posted events." /><button className="button button--small mt-2" type="button" onClick={() => { heading.current?.focus(); load(); }}>Try again</button></>}{eventState.status === 'ready' && (events.length === 0 ? <EmptyState message="No upcoming community events have been posted." /> : <div className="space-y-3">{events.map((event) => <article className="rounded border border-slate-200 bg-white p-4" key={event.id}><div className="flex items-start justify-between gap-4"><div><h3>{event.title}</h3><p>{new Date(event.starts_at).toLocaleString()} · {event.venue}</p></div><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void remove(event.id)}>Delete event</button></div></article>)}</div>)}</section></div>;
+  return <div className="space-y-6"><EventForm onPosted={load} /><section><h2 ref={heading} tabIndex={-1}>Posted events</h2>
+    {deleting && <p role="status" className="state state--loading">Deleting event...</p>}
+    {deleteFeedback && (deleteFeedback.status === 'error'
+      ? <ErrorState message={deleteFeedback.message} />
+      : <p role="status" className="text-green-700">{deleteFeedback.message}</p>)}
+    {eventState.status === 'loading' && <PublicLoadingState />}{eventState.status === 'error' && <><ErrorState message="Unable to load posted events." /><button className="button button--small mt-2" type="button" onClick={() => { heading.current?.focus(); load(); }}>Try again</button></>}{eventState.status === 'ready' && (events.length === 0 ? <EmptyState message="No upcoming community events have been posted." /> : <div className="space-y-3">{events.map((event) => <article className="rounded border border-slate-200 bg-white p-4" key={event.id}><div className="flex items-start justify-between gap-4"><div><h3>{event.title}</h3><p>{new Date(event.starts_at).toLocaleString()} · {event.venue}</p></div><button className="rounded border border-slate-400 px-3 py-1 disabled:opacity-50" type="button" disabled={deleting} onClick={() => void remove(event.id)}>Delete event</button></div></article>)}</div>)}</section></div>;
 }
 
 function EventForm({ onPosted }: { onPosted?: () => void }) {
