@@ -772,27 +772,54 @@ function StaffPage({ path }: { path: string }) {
   return <Page title={page.title} description={page.description}><section className="overflow-x-auto rounded border border-slate-200 bg-white"><table className="w-full min-w-[500px] text-left text-sm"><caption className="p-4 text-left font-semibold">Current records</caption><thead className="border-y border-slate-200 bg-slate-50"><tr><th className="p-4" scope="col">Name</th><th className="p-4" scope="col">Status</th><th className="p-4" scope="col">Action</th></tr></thead><tbody><tr><td className="p-4 text-slate-600" colSpan={3}>{page.message}</td></tr></tbody></table></section></Page>;
 }
 
+type StaffBookingPage<T> =
+  { status: 'loading' | 'error' } |
+  { status: 'ready'; items: T[]; pagination: { pageSize: number; total: number; hasMore: boolean } };
+
+function useStaffBookingList<T extends Booking>(accessToken: string | undefined, endpoint: string) {
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [state, setState] = useState<StaffBookingPage<T>>({ status: 'loading' });
+  useEffect(() => {
+    if (!accessToken) return;
+    const controller = new AbortController();
+    setState({ status: 'loading' });
+    void fetch(`${env.VITE_API_URL}${endpoint}?page=${page}&page_size=20`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
+    }).then((response) => readApiResponse<{ items?: T[]; page?: number; page_size?: number; total?: number; has_more?: boolean } | null>(response))
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(result?.items) || result.page !== page ||
+          typeof result.page_size !== 'number' || !Number.isInteger(result.page_size) || result.page_size <= 0 ||
+          typeof result.total !== 'number' || !Number.isInteger(result.total) || result.total < 0 ||
+          typeof result.has_more !== 'boolean' ||
+          result.items.some((item) => !item || typeof item.id !== 'string' ||
+            typeof item.starts_at !== 'string' || !Number.isFinite(Date.parse(item.starts_at)) ||
+            typeof item.ends_at !== 'string' || !Number.isFinite(Date.parse(item.ends_at)) ||
+            (endpoint === '/api/staff/bookings' ? item.status !== 'pending' : !['approved', 'declined'].includes(item.status)))) {
+          throw new Error('Incomplete booking list response');
+        }
+        setState({ status: 'ready', items: result.items, pagination: { pageSize: result.page_size, total: result.total, hasMore: result.has_more } });
+      }).catch(() => {
+        if (!controller.signal.aborted) setState({ status: 'error' });
+      });
+    return () => controller.abort();
+  }, [accessToken, endpoint, page, revision]);
+  return {
+    state, page,
+    changePage: (next: number) => { setState({ status: 'loading' }); setPage(next); },
+    reload: () => { setState({ status: 'loading' }); setRevision((current) => current + 1); },
+  };
+}
+
 function StaffBookingQueue() {
   const { session, role } = useAuth();
-  const [items, setItems] = useState<Array<Booking & { profiles?: { full_name: string | null }; resources?: Resource }>>([]);
-  const [history, setHistory] = useState<Array<Booking & { reviewed_at?: string; profiles?: { full_name: string | null }; reviewer?: { full_name: string | null }; resources?: { name: string } }>>([]);
-  const [pendingPage, setPendingPage] = useState(1);
-  const [historyPage, setHistoryPage] = useState(1);
-  const [pendingPagination, setPendingPagination] = useState({ pageSize: 20, total: 0, hasMore: false });
-  const [historyPagination, setHistoryPagination] = useState({ pageSize: 20, total: 0, hasMore: false });
+  const pending = useStaffBookingList<Booking & { profiles?: { full_name: string | null }; resources?: Resource }>(session?.access_token, '/api/staff/bookings');
+  const history = useStaffBookingList<Booking & { reviewed_at?: string; profiles?: { full_name: string | null }; reviewer?: { full_name: string | null }; resources?: { name: string } }>(session?.access_token, '/api/staff/dashboard/booking-decisions');
+  const pendingHeading = useRef<HTMLHeadingElement>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = () => {
-    if (!session) return;
-    const headers = { Authorization: `Bearer ${session.access_token}` };
-    void Promise.all([
-      fetch(`${env.VITE_API_URL}/api/staff/bookings?page=${pendingPage}&page_size=20`, { headers }).then((response) => readApiResponse<{ items?: Array<Booking & { profiles?: { full_name: string | null }; resources?: Resource }>; page_size?: number; total?: number; has_more?: boolean }>(response)),
-      fetch(`${env.VITE_API_URL}/api/staff/dashboard/booking-decisions?page=${historyPage}&page_size=20`, { headers }).then((response) => readApiResponse<{ items?: Array<Booking & { reviewed_at?: string; profiles?: { full_name: string | null }; reviewer?: { full_name: string | null }; resources?: { name: string } }>; page_size?: number; total?: number; has_more?: boolean }>(response)),
-    ])
-      .then(([pendingResult, historyResult]) => { setItems(pendingResult.items ?? []); setHistory(historyResult.items ?? []); setPendingPagination({ pageSize: pendingResult.page_size ?? 20, total: pendingResult.total ?? 0, hasMore: pendingResult.has_more ?? false }); setHistoryPagination({ pageSize: historyResult.page_size ?? 20, total: historyResult.total ?? 0, hasMore: historyResult.has_more ?? false }); setError(null); })
-      .catch((reason: Error) => { setItems([]); setHistory([]); setError(reason.message); });
-  };
-  useEffect(load, [session, pendingPage, historyPage]);
-  const decide = async (id: string, status: 'approved' | 'declined') => { if (!session) return; const response = await fetch(`${env.VITE_API_URL}/api/staff/bookings/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ status }) }); if (!response.ok) { const body = await response.json() as { error?: string }; setError(body.error ?? 'Unable to update booking'); return; } load(); };
+  const decide = async (id: string, status: 'approved' | 'declined') => { if (!session) return; setError(null); const response = await fetch(`${env.VITE_API_URL}/api/staff/bookings/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ status }) }); if (!response.ok) { const body = await response.json() as { error?: string }; setError(body.error ?? 'Unable to update booking'); return; } pending.reload(); history.reload(); };
   const downloadHistory = async () => {
     if (!session) return;
     try {
@@ -809,7 +836,27 @@ function StaffBookingQueue() {
       setError(reason instanceof Error ? reason.message : 'Unable to export booking history.');
     }
   };
-  return <Page title="Bookings" description="Review requests and booking history.">{error && <ErrorState message={error} />}<section><div className="flex items-center justify-between gap-4"><h2>Pending requests</h2>{role === 'admin' && <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="button" onClick={() => void downloadHistory()}>Export booking history</button>}</div>{items.length === 0 ? <EmptyState message="There are no pending booking requests." /> : <><div className="space-y-3">{items.map((item) => <article className="rounded border border-slate-200 bg-white p-4" key={item.id}><h3 className="font-semibold">{item.resources?.name ?? 'Resource'}</h3><p>Requested by {item.profiles?.full_name ?? 'Member'}</p><p>Cellphone: {item.cellphone ?? 'Not provided'}</p><p>{new Date(item.starts_at).toLocaleString()} to {new Date(item.ends_at).toLocaleString()}</p><div className="mt-3 flex gap-2"><button className="rounded bg-green-700 px-3 py-1 font-semibold text-white" type="button" onClick={() => void decide(item.id, 'approved')}>Approve</button><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void decide(item.id, 'declined')}>Reject</button></div></article>)}</div><PaginationControls page={pendingPage} {...pendingPagination} onPageChange={setPendingPage} /></>}</section><section><h2>Booking history</h2>{history.length === 0 ? <EmptyState message="No booking decisions have been recorded." /> : <><div className="space-y-3">{history.map((item) => <article className="border-b border-slate-200 pb-3" key={item.id}><p className="font-semibold">{item.resources?.name ?? 'Resource'}: {item.status}</p><p className="text-sm text-slate-600">Member: {item.profiles?.full_name ?? 'Member'} · Cellphone: {item.cellphone ?? 'Not provided'} · Reviewed by: {item.reviewer?.full_name ?? 'Staff member'}</p>{item.reviewed_at && <p className="text-sm text-slate-500">{new Date(item.reviewed_at).toLocaleString()}</p>}</article>)}</div><PaginationControls page={historyPage} {...historyPagination} onPageChange={setHistoryPage} /></>}</section></Page>;
+  return <Page title="Bookings" description="Review requests and booking history.">
+    {error && <ErrorState message={error} />}
+    <section>
+      <div className="flex items-center justify-between gap-4"><h2 ref={pendingHeading} tabIndex={-1}>Pending requests</h2>{role === 'admin' && <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="button" onClick={() => void downloadHistory()}>Export booking history</button>}</div>
+      {pending.state.status === 'loading' && <LoadingState />}
+      {pending.state.status === 'error' && <><ErrorState message="Unable to load pending booking requests." /><button className="button button--small mt-2" type="button" onClick={() => { pendingHeading.current?.focus(); pending.reload(); }}>Try again</button></>}
+      {pending.state.status === 'ready' && <>
+        {pending.state.items.length === 0 ? <EmptyState message={pending.page > 1 ? "No pending requests on this page." : "There are no pending booking requests."} /> : <div className="space-y-3">{pending.state.items.map((item) => <article className="rounded border border-slate-200 bg-white p-4" key={item.id}><h3 className="font-semibold">{item.resources?.name ?? 'Resource'}</h3><p>Requested by {item.profiles?.full_name ?? 'Member'}</p><p>Cellphone: {item.cellphone ?? 'Not provided'}</p><p>{new Date(item.starts_at).toLocaleString()} to {new Date(item.ends_at).toLocaleString()}</p><div className="mt-3 flex gap-2"><button className="rounded bg-green-700 px-3 py-1 font-semibold text-white" type="button" onClick={() => void decide(item.id, 'approved')}>Approve</button><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void decide(item.id, 'declined')}>Reject</button></div></article>)}</div>}
+        {(pending.state.items.length > 0 || pending.page > 1) && <PaginationControls page={pending.page} {...pending.state.pagination} onPageChange={(next) => { pendingHeading.current?.focus(); pending.changePage(next); }} />}
+      </>}
+    </section>
+    <section>
+      <h2 ref={historyHeading} tabIndex={-1}>Booking history</h2>
+      {history.state.status === 'loading' && <LoadingState />}
+      {history.state.status === 'error' && <><ErrorState message="Unable to load booking history." /><button className="button button--small mt-2" type="button" onClick={() => { historyHeading.current?.focus(); history.reload(); }}>Try again</button></>}
+      {history.state.status === 'ready' && <>
+        {history.state.items.length === 0 ? <EmptyState message={history.page > 1 ? "No booking decisions on this page." : "No booking decisions have been recorded."} /> : <div className="space-y-3">{history.state.items.map((item) => <article className="border-b border-slate-200 pb-3" key={item.id}><p className="font-semibold">{item.resources?.name ?? 'Resource'}: {item.status}</p><p className="text-sm text-slate-600">Member: {item.profiles?.full_name ?? 'Member'} · Cellphone: {item.cellphone ?? 'Not provided'} · Reviewed by: {item.reviewer?.full_name ?? 'Staff member'}</p>{item.reviewed_at && <p className="text-sm text-slate-500">{new Date(item.reviewed_at).toLocaleString()}</p>}</article>)}</div>}
+        {(history.state.items.length > 0 || history.page > 1) && <PaginationControls page={history.page} {...history.state.pagination} onPageChange={(next) => { historyHeading.current?.focus(); history.changePage(next); }} />}
+      </>}
+    </section>
+  </Page>;
 }
 
 function StaffDashboard() {
