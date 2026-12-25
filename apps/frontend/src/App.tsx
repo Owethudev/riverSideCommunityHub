@@ -818,15 +818,32 @@ function StaffDashboard() {
 
 function EventManagement() {
   const { session } = useAuth();
-  const [events, setEvents] = useState<CommunityEvent[]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [eventState, setEventState] = useState<
+    { status: 'loading' | 'error' } | { status: 'ready'; events: CommunityEvent[] }
+  >({ status: 'loading' });
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const load = () => {
-    void fetch(`${env.VITE_API_URL}/api/events`)
-      .then((response) => readApiResponse<{ items?: CommunityEvent[] }>(response))
-      .then((result) => setEvents(result.items ?? []))
-      .catch((reason: Error) => setError(reason.message));
+    setEventState({ status: 'loading' });
+    setRevision((current) => current + 1);
   };
-  useEffect(load, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadPublicEvents(env.VITE_API_URL, controller.signal).then((events) => {
+      if (controller.signal.aborted) return;
+      if (events.some((event) => !event || typeof event.id !== 'string' ||
+        typeof event.title !== 'string' || typeof event.venue !== 'string' ||
+        typeof event.starts_at !== 'string' || !Number.isFinite(Date.parse(event.starts_at)))) {
+        throw new Error('Incomplete posted events response');
+      }
+      setEventState({ status: 'ready', events });
+    }).catch(() => {
+      if (!controller.signal.aborted) setEventState({ status: 'error' });
+    });
+    return () => controller.abort();
+  }, [revision]);
+  const events = eventState.status === 'ready' ? eventState.events : [];
   const remove = async (eventId: string) => {
     if (!session) return;
     setError(null);
@@ -836,9 +853,9 @@ function EventManagement() {
       setError(body.error ?? 'Unable to delete community event.');
       return;
     }
-    setEvents((current) => current.filter((event) => event.id !== eventId));
+    load();
   };
-  return <div className="space-y-6"><EventForm onPosted={load} />{error && <ErrorState message={error} />}<section><h2>Posted events</h2>{events.length === 0 ? <EmptyState message="No upcoming community events have been posted." /> : <div className="space-y-3">{events.map((event) => <article className="rounded border border-slate-200 bg-white p-4" key={event.id}><div className="flex items-start justify-between gap-4"><div><h3>{event.title}</h3><p>{new Date(event.starts_at).toLocaleString()} · {event.venue}</p></div><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void remove(event.id)}>Delete event</button></div></article>)}</div>}</section></div>;
+  return <div className="space-y-6"><EventForm onPosted={load} />{error && <ErrorState message={error} />}<section><h2 ref={heading} tabIndex={-1}>Posted events</h2>{eventState.status === 'loading' && <PublicLoadingState />}{eventState.status === 'error' && <><ErrorState message="Unable to load posted events." /><button className="button button--small mt-2" type="button" onClick={() => { heading.current?.focus(); load(); }}>Try again</button></>}{eventState.status === 'ready' && (events.length === 0 ? <EmptyState message="No upcoming community events have been posted." /> : <div className="space-y-3">{events.map((event) => <article className="rounded border border-slate-200 bg-white p-4" key={event.id}><div className="flex items-start justify-between gap-4"><div><h3>{event.title}</h3><p>{new Date(event.starts_at).toLocaleString()} · {event.venue}</p></div><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void remove(event.id)}>Delete event</button></div></article>)}</div>)}</section></div>;
 }
 
 function EventForm({ onPosted }: { onPosted?: () => void }) {
