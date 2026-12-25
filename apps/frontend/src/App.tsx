@@ -819,7 +819,42 @@ function StaffBookingQueue() {
   const pendingHeading = useRef<HTMLHeadingElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const decide = async (id: string, status: 'approved' | 'declined') => { if (!session) return; setError(null); const response = await fetch(`${env.VITE_API_URL}/api/staff/bookings/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ status }) }); if (!response.ok) { const body = await response.json() as { error?: string }; setError(body.error ?? 'Unable to update booking'); return; } pending.reload(); history.reload(); };
+  const [decisionFeedback, setDecisionFeedback] = useState<{ status: 'success' | 'error'; message: string } | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  const decisionInFlight = useRef(false);
+  const decide = async (id: string, status: 'approved' | 'declined') => {
+    if (!session || decisionInFlight.current || pending.state.status !== 'ready') return;
+    decisionInFlight.current = true;
+    pendingHeading.current?.focus();
+    setDeciding(true);
+    setError(null);
+    setDecisionFeedback(null);
+    try {
+      const response = await fetch(`${env.VITE_API_URL}/api/staff/bookings/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ status }),
+      });
+      const body = await response.json().catch(() => null) as { id?: unknown; status?: unknown; error?: unknown } | null;
+      if (!response.ok) {
+        if (response.status >= 500 || response.status === 408) throw new Error('Unconfirmed booking decision');
+        setDecisionFeedback({ status: 'error', message: typeof body?.error === 'string' && body.error
+          ? body.error : 'Unable to update booking.' });
+        return;
+      }
+      if (body?.id !== id || body.status !== status) throw new Error('Incomplete booking decision response');
+      setDecisionFeedback({ status: 'success', message: 'Booking decision saved.' });
+      pending.reload();
+      history.reload();
+    } catch {
+      setDecisionFeedback({ status: 'error', message: 'Could not confirm the booking decision. Check the refreshed pending requests and booking history before trying again.' });
+      pending.reload();
+      history.reload();
+    } finally {
+      decisionInFlight.current = false;
+      setDeciding(false);
+    }
+  };
   const downloadHistory = async () => {
     if (!session) return;
     try {
@@ -840,10 +875,14 @@ function StaffBookingQueue() {
     {error && <ErrorState message={error} />}
     <section>
       <div className="flex items-center justify-between gap-4"><h2 ref={pendingHeading} tabIndex={-1}>Pending requests</h2>{role === 'admin' && <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="button" onClick={() => void downloadHistory()}>Export booking history</button>}</div>
+      {deciding && <p role="status" className="state state--loading">Saving booking decision...</p>}
+      {decisionFeedback && (decisionFeedback.status === 'error'
+        ? <ErrorState message={decisionFeedback.message} />
+        : <p role="status" className="text-green-700">{decisionFeedback.message}</p>)}
       {pending.state.status === 'loading' && <LoadingState />}
       {pending.state.status === 'error' && <><ErrorState message="Unable to load pending booking requests." /><button className="button button--small mt-2" type="button" onClick={() => { pendingHeading.current?.focus(); pending.reload(); }}>Try again</button></>}
       {pending.state.status === 'ready' && <>
-        {pending.state.items.length === 0 ? <EmptyState message={pending.page > 1 ? "No pending requests on this page." : "There are no pending booking requests."} /> : <div className="space-y-3">{pending.state.items.map((item) => <article className="rounded border border-slate-200 bg-white p-4" key={item.id}><h3 className="font-semibold">{item.resources?.name ?? 'Resource'}</h3><p>Requested by {item.profiles?.full_name ?? 'Member'}</p><p>Cellphone: {item.cellphone ?? 'Not provided'}</p><p>{new Date(item.starts_at).toLocaleString()} to {new Date(item.ends_at).toLocaleString()}</p><div className="mt-3 flex gap-2"><button className="rounded bg-green-700 px-3 py-1 font-semibold text-white" type="button" onClick={() => void decide(item.id, 'approved')}>Approve</button><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => void decide(item.id, 'declined')}>Reject</button></div></article>)}</div>}
+        {pending.state.items.length === 0 ? <EmptyState message={pending.page > 1 ? "No pending requests on this page." : "There are no pending booking requests."} /> : <div className="space-y-3">{pending.state.items.map((item) => <article className="rounded border border-slate-200 bg-white p-4" key={item.id}><h3 className="font-semibold">{item.resources?.name ?? 'Resource'}</h3><p>Requested by {item.profiles?.full_name ?? 'Member'}</p><p>Cellphone: {item.cellphone ?? 'Not provided'}</p><p>{new Date(item.starts_at).toLocaleString()} to {new Date(item.ends_at).toLocaleString()}</p><div className="mt-3 flex gap-2"><button className="rounded bg-green-700 px-3 py-1 font-semibold text-white disabled:opacity-50" type="button" disabled={deciding} onClick={() => void decide(item.id, 'approved')}>Approve</button><button className="rounded border border-slate-400 px-3 py-1 disabled:opacity-50" type="button" disabled={deciding} onClick={() => void decide(item.id, 'declined')}>Reject</button></div></article>)}</div>}
         {(pending.state.items.length > 0 || pending.page > 1) && <PaginationControls page={pending.page} {...pending.state.pagination} onPageChange={(next) => { pendingHeading.current?.focus(); pending.changePage(next); }} />}
       </>}
     </section>
