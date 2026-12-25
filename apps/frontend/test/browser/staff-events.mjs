@@ -45,7 +45,7 @@ try {
           assert.equal(request.headers().authorization, 'Bearer fixture-token');
           posts += 1;
           phase = 'error';
-          return route.fulfill({ status: 201, json: fixture });
+          return route.fulfill({ status: 201, json: { ...request.postDataJSON(), id: 'created-fixture-event', created_by: 'fixture-user' } });
         }
         if (url.origin === api.origin && url.pathname === '/api/events/fixture-event' && request.method() === 'DELETE') {
           assert.equal(request.headers().authorization, 'Bearer fixture-token');

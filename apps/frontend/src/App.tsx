@@ -961,7 +961,7 @@ function EventManagement() {
       setDeleting(false);
     }
   };
-  return <div className="space-y-6"><EventForm onPosted={load} /><section><h2 ref={heading} tabIndex={-1}>Posted events</h2>
+  return <div className="space-y-6"><EventForm onPosted={load} listReady={eventState.status === 'ready'} /><section><h2 ref={heading} tabIndex={-1}>Posted events</h2>
     {deleting && <p role="status" className="state state--loading">Deleting event...</p>}
     {deleteFeedback && (deleteFeedback.status === 'error'
       ? <ErrorState message={deleteFeedback.message} />
@@ -969,7 +969,7 @@ function EventManagement() {
     {eventState.status === 'loading' && <PublicLoadingState />}{eventState.status === 'error' && <><ErrorState message="Unable to load posted events." /><button className="button button--small mt-2" type="button" onClick={() => { heading.current?.focus(); load(); }}>Try again</button></>}{eventState.status === 'ready' && (events.length === 0 ? <EmptyState message="No upcoming community events have been posted." /> : <div className="space-y-3">{events.map((event) => <article className="rounded border border-slate-200 bg-white p-4" key={event.id}><div className="flex items-start justify-between gap-4"><div><h3>{event.title}</h3><p>{new Date(event.starts_at).toLocaleString()} · {event.venue}</p></div><button className="rounded border border-slate-400 px-3 py-1 disabled:opacity-50" type="button" disabled={deleting} onClick={() => void remove(event.id)}>Delete event</button></div></article>)}</div>)}</section></div>;
 }
 
-function EventForm({ onPosted }: { onPosted?: () => void }) {
+function EventForm({ onPosted, listReady }: { onPosted: () => void; listReady: boolean }) {
   const { session } = useAuth();
   const [title, setTitle] = useState('');
   const [posterFile, setPosterFile] = useState<File | null>(null);
@@ -979,41 +979,88 @@ function EventForm({ onPosted }: { onPosted?: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  const submissionInFlight = useRef(false);
+  const formHeading = useRef<HTMLHeadingElement>(null);
+  const posterInput = useRef<HTMLInputElement>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!session || submitting) return;
+    if (!session || submissionInFlight.current || unconfirmed) return;
+    submissionInFlight.current = true;
+    formHeading.current?.focus();
     setSubmitting(true);
-    try {
     setError(null);
     setMessage(null);
-    let posterUrl: string | null = null;
-    if (posterFile) {
-      if (!posterFile.type.startsWith('image/') || posterFile.size > 5 * 1024 * 1024) {
-        setError('Choose an image file smaller than 5 MB.');
+    let postStarted = false;
+    try {
+      const start = new Date(startsAt).toISOString();
+      const end = endsAt ? new Date(endsAt).toISOString() : null;
+      let posterUrl: string | null = null;
+      if (posterFile) {
+        if (!posterFile.type.startsWith('image/') || posterFile.size > 5 * 1024 * 1024) {
+          setError('Choose an image file smaller than 5 MB.');
+          return;
+        }
+        const extension = posterFile.name.split('.').pop()?.toLowerCase() ?? 'jpg';
+        const path = `${session.user.id}/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage.from('event-posters').upload(path, posterFile, { contentType: posterFile.type, upsert: false });
+        if (uploadError) { setError(`Unable to upload poster image: ${uploadError.message}`); return; }
+        posterUrl = supabase.storage.from('event-posters').getPublicUrl(path).data.publicUrl;
+      }
+      postStarted = true;
+      const response = await fetch(`${env.VITE_API_URL}/api/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ title, poster_url: posterUrl, starts_at: start, ends_at: end, venue }),
+      });
+      const body = await response.json().catch(() => null) as Partial<CommunityEvent> & { error?: unknown } | null;
+      if (!response.ok) {
+        if (response.status >= 500 || response.status === 408) throw new Error('Unconfirmed event creation');
+        setError(typeof body?.error === 'string' && body.error ? body.error : 'Unable to create event.');
         return;
       }
-      const extension = posterFile.name.split('.').pop()?.toLowerCase() ?? 'jpg';
-      const path = `${session.user.id}/${crypto.randomUUID()}.${extension}`;
-      const { error: uploadError } = await supabase.storage.from('event-posters').upload(path, posterFile, { contentType: posterFile.type, upsert: false });
-      if (uploadError) { setError(`Unable to upload poster image: ${uploadError.message}`); return; }
-      posterUrl = supabase.storage.from('event-posters').getPublicUrl(path).data.publicUrl;
-    }
-    const response = await fetch(`${env.VITE_API_URL}/api/events`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ title, poster_url: posterUrl, starts_at: new Date(startsAt).toISOString(), ends_at: endsAt ? new Date(endsAt).toISOString() : null, venue }) });
-    const body = await response.json() as { error?: string };
-    if (!response.ok) { setError(body.error ?? 'Unable to create event.'); return; }
-    setTitle(''); setPosterFile(null); setStartsAt(''); setEndsAt(''); setVenue(''); setMessage('Event posted successfully.');
-    onPosted?.();
+      if (response.status !== 201 || typeof body?.id !== 'string' || !body.id.trim() ||
+        body.title !== title.trim() || body.venue !== venue.trim() ||
+        typeof body.starts_at !== 'string' || Date.parse(body.starts_at) !== Date.parse(start) ||
+        (end === null ? body.ends_at !== null : typeof body.ends_at !== 'string' || Date.parse(body.ends_at) !== Date.parse(end)) ||
+        body.poster_url !== posterUrl || body.created_by !== session.user.id) {
+        throw new Error('Incomplete event creation response');
+      }
+      setTitle(''); setPosterFile(null); setStartsAt(''); setEndsAt(''); setVenue('');
+      if (posterInput.current) posterInput.current.value = '';
+      setMessage('Event posted successfully.');
+      onPosted();
+    } catch {
+      if (postStarted) {
+        setUnconfirmed(true);
+        setError('Could not confirm event creation. Your draft is preserved. Check the refreshed posted events before trying again to avoid a duplicate.');
+        onPosted();
+      } else {
+        setError('Unable to prepare the event. Check the date and poster, then try again.');
+      }
     } finally {
+      submissionInFlight.current = false;
       setSubmitting(false);
     }
   };
   if (minimized) return <section className="border-2 border-black bg-white p-4"><div className="flex items-center justify-between gap-4"><h2>Post a community event</h2><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => setMinimized(false)}>Restore form</button></div></section>;
-  return <FormCard title="Post a community event" onSubmit={submit}><div className="flex justify-end"><button className="text-sm underline" type="button" onClick={() => setMinimized(true)}>Minimize form</button></div><label className="block"><span className="font-medium">Event name</span><input required value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Poster image</span><input accept="image/*" type="file" onChange={(event) => setPosterFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Starts</span><input required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Ends (optional)</span><input type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Venue</span><input required value={venue} onChange={(event) => setVenue(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>{error && <ErrorState message={error} />}{message && <p role="status" className="text-green-700">{message}</p>}<SubmitButton busy={submitting}>Post event</SubmitButton></FormCard>;
+  return <FormCard title="Post a community event" headingRef={formHeading} onSubmit={submit}>
+    <div className="flex justify-end"><button className="text-sm underline" type="button" disabled={submitting || unconfirmed} onClick={() => setMinimized(true)}>Minimize form</button></div>
+    <label className="block"><span className="font-medium">Event name</span><input required disabled={submitting} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
+    <label className="block"><span className="font-medium">Poster image</span><input ref={posterInput} disabled={submitting} accept="image/*" type="file" onChange={(event) => setPosterFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
+    <label className="block"><span className="font-medium">Starts</span><input required disabled={submitting} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
+    <label className="block"><span className="font-medium">Ends (optional)</span><input disabled={submitting} type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
+    <label className="block"><span className="font-medium">Venue</span><input required disabled={submitting} value={venue} onChange={(event) => setVenue(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
+    {error && <ErrorState message={error} />}
+    {unconfirmed && <button className="button button--small" type="button" disabled={!listReady} onClick={() => { formHeading.current?.focus(); setUnconfirmed(false); setError(null); }}>I checked the posted events</button>}
+    {message && <p role="status" className="text-green-700">{message}</p>}
+    <SubmitButton busy={submitting} disabled={unconfirmed}>Post event</SubmitButton>
+  </FormCard>;
 }
 
 function SubmitButton({ busy, disabled = false, children }: { busy: boolean; disabled?: boolean; children: ReactNode }) { return <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="submit" disabled={busy || disabled} aria-busy={busy}>{busy && <span className="button-spinner" aria-hidden="true" />}{busy ? 'Submitting...' : children}</button>; }
-function FormCard({ title, children, onSubmit }: { title: string; children: ReactNode; onSubmit?: (event: FormEvent<HTMLFormElement>) => void }) { return <form className="form-card max-w-lg space-y-4" onSubmit={onSubmit ?? ((event) => event.preventDefault())}><span className="section-label">FORM / ACTION</span><h2>{title}</h2>{children}</form>; }
+function FormCard({ title, children, onSubmit, headingRef }: { title: string; children: ReactNode; onSubmit?: (event: FormEvent<HTMLFormElement>) => void; headingRef?: RefObject<HTMLHeadingElement> }) { return <form className="form-card max-w-lg space-y-4" onSubmit={onSubmit ?? ((event) => event.preventDefault())}><span className="section-label">FORM / ACTION</span><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>{children}</form>; }
 function LoadingState() { return <p role="status" className="state state--loading">Loading...</p>; }
 
 function PublicLoadingState() {
