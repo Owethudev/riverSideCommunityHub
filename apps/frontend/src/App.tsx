@@ -53,6 +53,36 @@ function Layout() {
   const lastLocationKey = useRef(locationKey);
   const mainContent = useRef<HTMLElement>(null);
   const mobileNavigationPending = useRef(false);
+  const signOutPending = useRef(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailure, setSignOutFailure] = useState<{ userId: string } | null>(null);
+  const signOutRetry = useRef<HTMLButtonElement>(null);
+  const showSignOutFailure = Boolean(user && signOutFailure && signOutFailure.userId === user.id);
+  useEffect(() => {
+    if (showSignOutFailure && (document.activeElement === mainContent.current || document.activeElement === document.body)) {
+      signOutRetry.current?.focus();
+    }
+  }, [showSignOutFailure, signOutFailure]);
+  useEffect(() => {
+    if (signOutFailure && signOutFailure.userId !== user?.id) setSignOutFailure(null);
+  }, [signOutFailure, user?.id]);
+  const logOut = async () => {
+    if (!user || signOutPending.current) return;
+    signOutPending.current = true;
+    setSigningOut(true);
+    setSignOutFailure(null);
+    setMenuOpen(false);
+    mainContent.current?.focus();
+    try {
+      await signOut();
+    } catch {
+      setSignOutFailure({ userId: user.id });
+    } finally {
+      signOutPending.current = false;
+      setSigningOut(false);
+    }
+  };
+  const logoutLabel = signingOut ? 'Logging out…' : 'Log out';
   useEffect(() => {
     if (lastLocationKey.current === locationKey) return;
     lastLocationKey.current = locationKey;
@@ -98,7 +128,7 @@ function Layout() {
             <span>{menuOpen ? 'Close' : 'Menu'}</span><span aria-hidden="true" className="menu-toggle__icon">{menuOpen ? '×' : '≡'}</span>
           </button>
           <nav aria-label="Account navigation" className="account-nav">
-            {user ? <button className="text-button" type="button" onClick={() => void signOut()}>Log out</button> : <><NavLink className="text-button" to="/login">Log in</NavLink><NavLink className="button button--small" to="/sign-up">Sign up</NavLink></>}
+            {user ? <button className="text-button disabled:cursor-wait disabled:opacity-70" type="button" disabled={signingOut} onClick={() => void logOut()}>{logoutLabel}</button> : <><NavLink className="text-button" to="/login">Log in</NavLink><NavLink className="button button--small" to="/sign-up">Sign up</NavLink></>}
           </nav>
         </div>
       </header>
@@ -109,9 +139,14 @@ function Layout() {
           <NavigationGroup title="Member" items={navigation.member} onNavigate={closeMenuOnNavigation} />
           {canAccessStaffNavigation && <NavigationGroup title="Staff and admin" items={navigation.staff} onNavigate={closeMenuOnNavigation} />}
           {role === 'admin' && <NavigationGroup title="Admin" items={adminNavigation} onNavigate={closeMenuOnNavigation} />}
-          {user && <section className="nav-group" aria-labelledby="account-action-navigation"><h2 id="account-action-navigation" className="nav-group__title">Account</h2><button className="nav-link w-full text-left" type="button" onClick={() => { setMenuOpen(false); void signOut(); }}>Log out</button></section>}
+          {user && <section className="nav-group" aria-labelledby="account-action-navigation"><h2 id="account-action-navigation" className="nav-group__title">Account</h2><button className="nav-link w-full text-left disabled:cursor-wait disabled:opacity-70" type="button" disabled={signingOut} onClick={() => void logOut()}>{logoutLabel}</button></section>}
         </aside>
         <main id="main-content" ref={mainContent} tabIndex={-1} className="main-content" onClick={() => menuOpen && setMenuOpen(false)}>
+          {signingOut && <p role="status" className="state state--loading mb-4">Logging out…</p>}
+          {showSignOutFailure && <div className="mb-4">
+            <ErrorState message="Unable to log out. Please try again." />
+            <button ref={signOutRetry} className="button button--small mt-2" type="button" onClick={() => void logOut()}>Retry log out</button>
+          </div>}
           <Outlet />
         </main>
       </div>

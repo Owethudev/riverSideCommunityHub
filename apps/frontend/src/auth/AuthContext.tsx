@@ -107,7 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     const { error: signOutError } = await supabase.auth.signOut();
-    if (signOutError) setError(signOutError.message);
+    if (signOutError) throw signOutError;
   };
 
   return <AuthContext.Provider value={{ session, user: session?.user ?? null, role, loading, error, signUp, signIn, signOut, clearError: () => setError(null) }}>{children}</AuthContext.Provider>;
