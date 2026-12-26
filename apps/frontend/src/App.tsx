@@ -293,7 +293,11 @@ function Facilities() {
     {selectedImage && (
       <FacilityImageDialog image={selectedImage} onClose={() => {
         setSelectedImage(null);
-        imageTrigger.current?.focus();
+        // A session refresh can replace the facilities list while the dialog is open.
+        const trigger = imageTrigger.current;
+        if (trigger?.isConnected) trigger.focus();
+        else facilitiesHeading.current?.focus();
+        imageTrigger.current = null;
       }} />
     )}
   </Page>;
