@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "test:browser": "node test/browser/facility-image.mjs && node test/browser/mobile-menu.mjs && node test/browser/not-found.mjs && node test/browser/skip-link.mjs && node test/browser/public-retry.mjs && node test/browser/donation-interest.mjs",
-    "test:browser:booking": "node test/browser/booking-availability.mjs && node test/browser/booking-history.mjs && node test/browser/booking-cancellation.mjs && node test/browser/auth-form.mjs && node test/browser/profile-form.mjs && node test/browser/member-dashboard.mjs && node test/browser/booking-submission.mjs && node test/browser/staff-events.mjs && node test/browser/staff-bookings.mjs && node test/browser/staff-booking-decision.mjs && node test/browser/staff-event-deletion.mjs && node test/browser/staff-event-creation.mjs && node test/browser/admin-lists.mjs && node test/browser/logout.mjs",
+    "test:browser:booking": "node test/browser/booking-availability.mjs && node test/browser/booking-history.mjs && node test/browser/booking-cancellation.mjs && node test/browser/auth-form.mjs && node test/browser/profile-form.mjs && node test/browser/member-dashboard.mjs && node test/browser/booking-submission.mjs && node test/browser/staff-events.mjs && node test/browser/staff-bookings.mjs && node test/browser/staff-booking-decision.mjs && node test/browser/staff-event-deletion.mjs && node test/browser/staff-event-creation.mjs && node test/browser/admin-lists.mjs && node test/browser/logout.mjs && node test/browser/auth-session-order.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
