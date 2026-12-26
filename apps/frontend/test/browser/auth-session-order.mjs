@@ -1,4 +1,4 @@
-/* global window:readonly */
+/* global window:readonly, document:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -46,6 +46,7 @@ try {
     const memberRelease = deferred();
     const logoutStarted = deferred();
     const logoutRelease = deferred();
+    const resourceRelease = deferred();
     try {
       await context.route('**/*', async (route) => {
         const request = route.request();
@@ -70,8 +71,13 @@ try {
             await logoutRelease.promise;
             return route.fulfill({ json: { role: 'admin' } }).catch(() => {});
           }
+          if (token === 'Bearer fixture-refresh') return route.fulfill({ json: { role: 'member' } });
           assert.equal(token, 'Bearer fixture-admin');
           return route.fulfill({ json: { role: 'admin' } });
+        }
+        if (url.origin === api.origin && url.pathname === '/api/resources' && request.method() === 'GET') {
+          if (request.headers().authorization === 'Bearer fixture-refresh') await resourceRelease.promise;
+          return route.fulfill({ json: { items: [{ id: 'meeting', name: 'Riverside Meeting Room', kind: 'Room', capacity: 24, description: 'Fixture facility', approval_required: false }] } });
         }
         if (url.origin === api.origin && ['/api/events', '/api/notifications'].includes(url.pathname) && request.method() === 'GET') {
           return route.fulfill({ json: { items: [] } });
@@ -118,11 +124,33 @@ try {
       assert.equal(await privilegedLink.count(), 0, 'A late role must not restore admin links after logout');
       assert.equal(await login.count(), 1);
       assert.deepEqual(errors, []);
+      // Session changes can refresh the list and detach the image's original trigger.
+      await page.goto(new URL('/facilities', base).href, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => Boolean(window.fixtureAuth));
+      await page.evaluate(() => window.fixtureAuth.finishStartup());
+      const facilitiesHeading = page.getByRole('heading', { name: 'Facilities and equipment', exact: true });
+      const imageTrigger = page.getByRole('button', { name: 'View image of Riverside Meeting Room', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Riverside Meeting Room image' });
+      await imageTrigger.press('Enter');
+      await dialog.waitFor();
+      await page.evaluate(() => window.fixtureAuth.emit('fixture-refresh', 'member'));
+      await imageTrigger.waitFor({ state: 'detached' });
+      await dialog.getByRole('button', { name: 'Close', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('dialog').waitFor({ state: 'detached' });
+      assert.equal(await facilitiesHeading.evaluate((el) => el === document.activeElement), true,
+        'When the original trigger is gone, the persistent facilities heading must receive focus');
+      resourceRelease.resolve();
+      await imageTrigger.waitFor();
+      assert.equal(await facilitiesHeading.evaluate((el) => el === document.activeElement), true,
+        'Refreshing the list must not move focus again');
+      console.log(`Facility image focus after session refresh at ${width}px passed`);
       console.log(`Auth session ordering at ${width}px: startup, account change, role response ordering and sign-out passed`);
     } finally {
       oldRelease.resolve();
       memberRelease.resolve();
       logoutRelease.resolve();
+      resourceRelease.resolve();
       await context.close();
     }
   }
