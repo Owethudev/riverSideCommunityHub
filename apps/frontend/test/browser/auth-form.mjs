@@ -1,3 +1,4 @@
+/* global window:readonly, document:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -40,6 +41,8 @@ try {
         if (url.pathname === '/src/lib/supabase.ts') {
           return route.fulfill({ contentType: 'text/javascript', body: `
             let listener = null;
+            let finishLogin;
+            window.fixtureLogin = { started: false, finish: () => finishLogin() };
             export const supabase = { auth: {
               getSession: async () => ({ data: { session: null } }),
               onAuthStateChange: (callback) => {
@@ -47,8 +50,11 @@ try {
                 return { data: { subscription: { unsubscribe() { if (listener === callback) listener = null; } } } };
               },
               signInWithPassword: async ({ email, password }) => {
-                if (email !== 'login@example.invalid' || password !== 'valid-login-password') {
+                if (email !== 'login@example.invalid' || !['valid-login-password', 'slow-login-password'].includes(password)) {
                   return { error: new Error('Fixture login rejected') };
+                }
+                if (password === 'slow-login-password') {
+                  await new Promise((resolve) => { finishLogin = resolve; window.fixtureLogin.started = true; });
                 }
                 listener?.('SIGNED_IN', { access_token: 'fixture-token', user: { id: 'fixture-user' } });
                 return { error: null };
@@ -118,6 +124,28 @@ try {
       assert.equal(new URL(page.url()).pathname, '/member/dashboard');
       assert.equal(await main.getByRole('alert').count(), 0);
       console.log(`Auth form at ${width}px: isolated errors/credentials, signup confirmation, history navigation and successful login passed`);
+      // A delayed successful login should not redirect away from a newer public form.
+      await page.goto(new URL('/login', base).href, { waitUntil: 'domcontentloaded' });
+      await login.waitFor();
+      await email.fill('login@example.invalid');
+      await password.fill('slow-login-password');
+      await main.getByRole('button', { name: 'Log in', exact: true }).press('Enter');
+      await page.waitForFunction(() => window.fixtureLogin?.started);
+      await go('Donation Drive');
+      await main.getByRole('heading', { name: 'Register your interest', exact: true }).waitFor();
+      await email.fill('draft@example.invalid');
+      const amount = main.getByLabel('Pledged amount (R)');
+      await amount.fill('25.50');
+      await amount.focus();
+      await page.evaluate(() => window.fixtureLogin.finish());
+      await page.locator('button').filter({ hasText: /^Log out$/ }).first().waitFor({ state: 'attached' });
+      await page.waitForTimeout(200);
+      assert.equal(new URL(page.url()).pathname, '/donation-drive', 'A completed login must not leave a page the user navigated to');
+      assert.equal(await email.inputValue(), 'draft@example.invalid');
+      assert.equal(await amount.inputValue(), '25.50');
+      assert.equal(await amount.evaluate((el) => el === document.activeElement), true, 'Do not steal focus from the current form');
+      console.log(`Late login at ${width}px: session accepted and donation draft/focus preserved`);
+
     } finally {
       await context.close();
     }
