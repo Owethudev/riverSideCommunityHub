@@ -301,6 +301,9 @@ function Facilities() {
 
 function FacilityImageDialog({ image, onClose }: { image: FacilityImage; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [source, setSource] = useState<'preferred' | 'jpeg' | 'failed'>('preferred');
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     const element = dialog.current;
@@ -316,12 +319,36 @@ function FacilityImageDialog({ image, onClose }: { image: FacilityImage; onClose
     >
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-xl font-semibold">{image.name}</h2>
-        <button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => dialog.current?.close()}>Close</button>
+        <button ref={closeButton} className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => dialog.current?.close()}>Close</button>
       </div>
-      <picture>
-        <source type="image/webp" srcSet={image.webp} />
-        <img className="mt-4 max-h-[70vh] w-full object-contain" src={image.jpeg} alt={image.name} />
-      </picture>
+      {source === 'failed' ? (
+        <div className="mt-4">
+          <ErrorState message="Could not load this image." />
+          <button className="button button--small mt-2" type="button" onClick={() => {
+            closeButton.current?.focus();
+            setLoaded(false);
+            setSource('preferred');
+          }}>Try again</button>
+        </div>
+      ) : (
+        <>
+          {!loaded && <div className="mt-4"><LoadingState /></div>}
+          <picture key={source}>
+            {source === 'preferred' && <source type="image/webp" srcSet={image.webp} />}
+            <img
+              className={`mt-4 max-h-[70vh] w-full object-contain${loaded ? '' : ' hidden'}`}
+              src={image.jpeg}
+              alt={image.name}
+              onLoad={() => setLoaded(true)}
+              onError={(event) => {
+                setLoaded(false);
+                // Browsers that support WebP do not automatically try the JPEG after a failed WebP request.
+                setSource(source === 'preferred' && !event.currentTarget.currentSrc.endsWith(image.jpeg) ? 'jpeg' : 'failed');
+              }}
+            />
+          </picture>
+        </>
+      )}
     </dialog>
   );
 }
