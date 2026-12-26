@@ -62,6 +62,8 @@ try {
       assert.equal(await email.inputValue(), 'visitor@example.test');
       assert.equal(await amount.inputValue(), '50');
       assert.equal(posts, 1);
+      assert.equal(await email.isEditable(), true, 'Email must be editable after failure');
+      assert.equal(await amount.isEditable(), true, 'Amount must be editable after failure');
 
       await submit.press('Enter');
       const unconfirmed = page.getByRole('alert').filter({ hasText: 'Unable to confirm your donation interest' });
@@ -78,6 +80,17 @@ try {
       const busy = page.getByRole('button', { name: 'Submitting...', exact: true });
       await busy.waitFor();
       assert.equal(await busy.isDisabled(), true);
+      // A successful receipt belongs to the values sent, not newer unsent edits.
+      await email.press('End');
+      await email.press('x');
+      await amount.press('End');
+      await amount.press('5');
+      assert.equal(await email.inputValue(), 'visitor@example.test', 'Do not allow email edits while the request is pending');
+      assert.equal(await amount.inputValue(), '50', 'Do not allow amount edits while the request is pending');
+      assert.equal(await email.isEditable(), false);
+      assert.equal(await amount.isEditable(), false);
+      await amount.press('Enter');
+      assert.equal(posts, 3, 'Do not resubmit while a receipt is pending');
       const outside = page.getByRole('link', { name: 'Skip to main content', exact: true });
       if (moveAway) await outside.focus();
       release();
@@ -86,7 +99,7 @@ try {
       assert.equal(await (moveAway ? outside : confirmation).evaluate((el) => el === document.activeElement), true);
       assert.equal(await email.count(), 0);
       assert.equal(posts, 3);
-      console.log(`Donation interest at ${width}px: ${moveAway ? 'outside focus preserved' : 'confirmation focused'}`);
+      console.log(`Donation interest at ${width}px: ${moveAway ? 'outside focus preserved' : 'confirmation focused'}, pending fields protected`);
     } finally {
       release();
       await context.close();
