@@ -20,24 +20,34 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const pendingWelcomeKey = 'riverside.pendingWelcomeEmail';
 
+type AuthState = { session: Session | null };
+type RoleResult = { authState: AuthState; role: UserRole | null };
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [role, setRole] = useState<UserRole | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Null authState means session restoration is still pending, not signed out.
+  const [authState, setAuthState] = useState<AuthState | null>(null);
+  const [roleResult, setRoleResult] = useState<RoleResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const session = authState?.session ?? null;
+  // A role belongs to a specific auth snapshot, never a later account or session.
+  const role = roleResult && roleResult.authState === authState ? roleResult.role : null;
+  const loading = authState === null || (Boolean(session?.access_token) && roleResult?.authState !== authState);
 
   useEffect(() => {
     let mounted = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (mounted) {
-        setSession(data.session);
-        if (!data.session) setLoading(false);
+    let receivedAuthEvent = false;
+    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (mounted && !receivedAuthEvent) {
+        setAuthState({ session: sessionError ? null : data.session });
       }
+    }).catch(() => {
+      if (mounted && !receivedAuthEvent) setAuthState({ session: null });
     });
 
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      setLoading(!nextSession);
+      if (!mounted) return;
+      receivedAuthEvent = true;
+      setAuthState({ session: nextSession });
     });
 
     return () => {
@@ -47,23 +57,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!session?.access_token) {
-      setRole(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+    if (!authState?.session?.access_token) return;
+    const controller = new AbortController();
     void fetch(`${env.VITE_API_URL}/api/profile`, {
-      headers: { Authorization: `Bearer ${session.access_token}` },
+      headers: { Authorization: `Bearer ${authState.session.access_token}` },
+      signal: controller.signal,
     })
       .then(async (response) => {
         if (!response.ok) throw new Error('Unable to load your profile');
         return response.json() as Promise<{ role: UserRole }>;
       })
-      .then((profile) => setRole(profile.role))
-      .catch(() => setRole(null))
-      .finally(() => setLoading(false));
-  }, [session]);
+      .then((profile) => {
+        if (!controller.signal.aborted) {
+          setRoleResult({ authState, role: profile.role });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRoleResult({ authState, role: null });
+      });
+    return () => controller.abort();
+  }, [authState]);
 
   useEffect(() => {
     if (!session || window.localStorage.getItem(pendingWelcomeKey) !== 'true') return;
