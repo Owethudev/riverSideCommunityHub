@@ -31,6 +31,11 @@ try {
     });
     try {
       const page = await context.newPage();
+      let failWebp = false;
+      let failJpeg = false;
+      const failedPhotos = [];
+      let photoGate = null;
+
       page.setDefaultTimeout(6000);
       await page.route('**/*', async (route) => {
         const req = route.request();
@@ -41,6 +46,14 @@ try {
             json: { items: facilities },
             headers: { 'access-control-allow-origin': base.origin },
           });
+        }
+        if (target.origin === base.origin && target.pathname.startsWith('/images/')) {
+          if (photoGate) await photoGate;
+          if ((failWebp && target.pathname.endsWith('.webp')) ||
+              (failJpeg && target.pathname.endsWith('.jpg'))) {
+            failedPhotos.push(target.pathname);
+            return route.fulfill({ status: 503, headers: { 'cache-control': 'no-store' } });
+          }
         }
         return target.origin === base.origin ? route.continue() : route.abort();
       });
@@ -95,6 +108,68 @@ try {
       await otherDialog.waitFor({ state: 'hidden' });
       assert.equal(await second.evaluate((el) => el === document.activeElement), true);
       console.log(`Facilities image keyboard and pointer regression passed at ${width}px`);
+
+      // A new document prevents a previously loaded photo satisfying this test from cache.
+      failWebp = true;
+      await page.reload();
+      let releasePhoto = () => {};
+      photoGate = new Promise((resolve) => { releasePhoto = resolve; });
+      await first.click();
+      await dialog.waitFor({ state: 'visible' });
+      try {
+        await dialog.getByRole('status').filter({ hasText: 'Loading...' }).waitFor();
+        assert.equal(await dialog.getByRole('button', { name: 'Close', exact: true }).evaluate((el) => el === document.activeElement), true);
+        assert.equal(await dialog.getByRole('img').count(), 0, 'Loading image must not show broken alt text');
+      } finally {
+        photoGate = null;
+        releasePhoto();
+      }
+      await page.waitForFunction(() => {
+        const img = document.querySelector('dialog[open] img');
+        return img?.naturalWidth > 0 && img.currentSrc.endsWith('/images/meetingRoom.jpg');
+      });
+      assert.deepEqual(failedPhotos, ['/images/meetingRoom.webp']);
+      await dialog.getByRole('status').waitFor({ state: 'hidden' });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await first.evaluate((el) => el === document.activeElement), true);
+      console.log(`Facilities image fallback regression passed at ${width}px`);
+
+      failJpeg = true;
+      failedPhotos.length = 0;
+      await second.click();
+      await otherDialog.waitFor({ state: 'visible' });
+      const failure = otherDialog.getByRole('alert');
+      const retry = otherDialog.getByRole('button', { name: 'Try again', exact: true });
+      await failure.filter({ hasText: 'Could not load this image.' }).waitFor();
+      assert.deepEqual(failedPhotos, ['/images/communityHall.webp', '/images/communityHall.jpg']);
+      assert.equal(await otherDialog.locator('img').count(), 0, 'Do not leave a broken image');
+      assert.equal(await retry.isVisible(), true);
+      // Repeated failure must stay recoverable, not start a background request loop.
+      const secondJpegFailure = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/images/communityHall.jpg' && response.status() === 503,
+      );
+      await retry.press('Enter');
+      await secondJpegFailure;
+      await failure.waitFor();
+      assert.deepEqual(failedPhotos, [
+        '/images/communityHall.webp', '/images/communityHall.jpg',
+        '/images/communityHall.webp', '/images/communityHall.jpg',
+      ]);
+      failWebp = false;
+      failJpeg = false;
+      await retry.press('Enter');
+      await page.waitForFunction(() => {
+        const img = document.querySelector('dialog[open] img');
+        return img?.naturalWidth > 0 && img.currentSrc.endsWith('/images/communityHall.webp');
+      });
+      await otherDialog.getByRole('status').waitFor({ state: 'hidden' });
+      assert.equal(await failure.count(), 0);
+      assert.equal(await otherDialog.getByRole('button', { name: 'Close', exact: true }).evaluate((el) => el === document.activeElement), true);
+      await page.keyboard.press('Escape');
+      await otherDialog.waitFor({ state: 'hidden' });
+      assert.equal(await second.evaluate((el) => el === document.activeElement), true);
+      console.log(`Facilities image error and keyboard retry regression passed at ${width}px`);
     } finally {
       await context.close();
     }
