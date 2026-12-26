@@ -2,7 +2,7 @@ import { facilityImages, type FacilityImage } from './lib/facilityImages';
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 /* eslint-disable no-control-regex */
 import type { FormEvent, KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import type { Booking, CommunityEvent, Notification, Resource } from '@riverside/shared';
@@ -407,6 +407,11 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (submitting) return;
@@ -416,16 +421,18 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
     try {
       if (signUp) {
         const result = await auth.signUp(email, password, fullName);
+        if (!active.current) return;
         setMessage(result.needsEmailConfirmation ? 'Check your email to verify your account.' : 'Account created.');
         setPassword('');
       } else {
         await auth.signIn(email, password);
-        navigate('/member/dashboard');
+        // Keep the successful session, but respect navigation away from this form.
+        if (active.current) navigate('/member/dashboard');
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to complete the request. Please try again.');
+      if (active.current) setError(reason instanceof Error ? reason.message : 'Unable to complete the request. Please try again.');
     } finally {
-      setSubmitting(false);
+      if (active.current) setSubmitting(false);
     }
   };
   return <Page title={signUp ? 'Create an account' : 'Log in'} {...(signUp ? { description: 'Join Riverside Community Hub to manage your community activity.' } : {})}>
