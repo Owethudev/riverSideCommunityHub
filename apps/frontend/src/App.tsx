@@ -437,9 +437,9 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
   };
   return <Page title={signUp ? 'Create an account' : 'Log in'} {...(signUp ? { description: 'Join Riverside Community Hub to manage your community activity.' } : {})}>
     <FormCard title={signUp ? 'Account details' : 'Your details'} onSubmit={submit}>
-      {signUp && <label className="block"><span className="font-medium">Full name</span><input required value={fullName} onChange={(event) => setFullName(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="text" autoComplete="name" /></label>}
-      <label className="block"><span className="font-medium">Email address</span><input required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="email" autoComplete="email" /></label>
-      <label className="block"><span className="font-medium">Password</span><input required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="password" autoComplete={signUp ? "new-password" : "current-password"} /></label>
+      {signUp && <label className="block"><span className="font-medium">Full name</span><input required value={fullName} readOnly={submitting} onChange={(event) => setFullName(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="text" autoComplete="name" /></label>}
+      <label className="block"><span className="font-medium">Email address</span><input required value={email} readOnly={submitting} onChange={(event) => setEmail(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="email" autoComplete="email" /></label>
+      <label className="block"><span className="font-medium">Password</span><input required minLength={8} value={password} readOnly={submitting} onChange={(event) => setPassword(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" type="password" autoComplete={signUp ? "new-password" : "current-password"} /></label>
       {error && <ErrorState message={error} />}
       {message && <p role="status" className="text-green-700">{message}</p>}
       <SubmitButton busy={submitting}>{signUp ? 'Create account' : 'Log in'}</SubmitButton>
