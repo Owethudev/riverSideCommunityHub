@@ -1,4 +1,4 @@
-/* global document:readonly */
+/* global document:readonly, window:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -92,6 +92,38 @@ try {
         assert.ok(await isFocused(toggle), 'History navigation does not move focus from the visible toggle');
       } else {
         assert.ok(await isFocused(facilities), 'Desktop focus stays on the visible navigation link');
+      }
+      // Resizing must not strand keyboard focus on a now-hidden control.
+      if (width === 1280) {
+        await facilities.focus();
+        await page.setViewportSize({ width: 390, height: 850 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('button[aria-controls="main-navigation"]'));
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+        await toggle.press('Enter');
+        await facilities.focus();
+        await page.setViewportSize({ width: 1280, height: 850 });
+        await page.locator('button[aria-controls="main-navigation"][aria-expanded="false"]').waitFor({ state: 'attached' });
+        assert.ok(await isFocused(facilities), 'A sidebar link remains focused when it stays visible');
+        await page.setViewportSize({ width: 390, height: 850 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('button[aria-controls="main-navigation"]'));
+        await page.setViewportSize({ width: 1280, height: 850 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('#main-navigation a'));
+        const accountLogin = page.getByRole('navigation', { name: 'Account navigation' }).getByRole('link', { name: 'Log in' });
+        await accountLogin.focus();
+        await page.setViewportSize({ width: 390, height: 850 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('button[aria-controls="main-navigation"]'));
+        await main.focus();
+        await page.setViewportSize({ width: 1280, height: 850 });
+        await page.waitForFunction(() => !window.matchMedia('(max-width: 767px)').matches);
+        assert.ok(await isFocused(main), 'Visible content focus is preserved on resize');
+        await facilities.focus();
+        await page.setViewportSize({ width: 767, height: 850 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('button[aria-controls="main-navigation"]'));
+        await toggle.press('Enter');
+        await page.setViewportSize({ width: 768, height: 850 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('#main-navigation a'));
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'Resizing an open menu resets its disclosure state');
+        console.log('Responsive navigation focus regression passed');
       }
       console.log(`Navigation regression passed at ${width}px`);
     } finally {
