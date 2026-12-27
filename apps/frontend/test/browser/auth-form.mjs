@@ -42,6 +42,10 @@ try {
           return route.fulfill({ contentType: 'text/javascript', body: `
             let listener = null;
             let finishLogin;
+            let finishSignup;
+            let finishRejectedLogin;
+            window.fixtureSignup = { started: false, finish: () => finishSignup() };
+            window.fixtureRejectedLogin = { started: false, finish: () => finishRejectedLogin() };
             window.fixtureLogin = { started: false, finish: () => finishLogin() };
             export const supabase = { auth: {
               getSession: async () => ({ data: { session: null } }),
@@ -50,6 +54,9 @@ try {
                 return { data: { subscription: { unsubscribe() { if (listener === callback) listener = null; } } } };
               },
               signInWithPassword: async ({ email, password }) => {
+                if (password === 'login-password') {
+                  await new Promise((resolve) => { finishRejectedLogin = resolve; window.fixtureRejectedLogin.started = true; });
+                }
                 if (email !== 'login@example.invalid' || !['valid-login-password', 'slow-login-password'].includes(password)) {
                   return { error: new Error('Fixture login rejected') };
                 }
@@ -62,6 +69,7 @@ try {
               signUp: async ({ email, password, options }) => {
                 if (email !== 'signup@example.invalid' || password !== 'signup-password' || options?.data?.full_name !== 'Synthetic Member')
                   return { error: new Error('Fixture signup details invalid') };
+                await new Promise((resolve) => { finishSignup = resolve; window.fixtureSignup.started = true; });
                 return { data: { session: null }, error: null };
               },
             } };
@@ -89,7 +97,21 @@ try {
       await email.fill('login@example.invalid');
       await password.fill('login-password');
       await main.getByRole('button', { name: 'Log in', exact: true }).press('Enter');
+      await page.waitForFunction(() => window.fixtureRejectedLogin.started);
+      await email.focus();
+      await email.press('End');
+      await email.press('x');
+      assert.equal(await email.inputValue(), 'login@example.invalid', 'Pending login must preserve the submitted email');
+      assert.equal(await email.evaluate((el) => el === document.activeElement), true);
+      await password.press('End');
+      await password.press('x');
+      assert.equal(await password.inputValue(), 'login-password', 'Pending login must preserve submitted password');
+      assert.equal(await main.getByRole('button', { name: 'Submitting...' }).isDisabled(), true);
+      await page.evaluate(() => window.fixtureRejectedLogin.finish());
       await main.getByRole('alert').filter({ hasText: 'Fixture login rejected' }).waitFor();
+      assert.equal(await email.isEditable(), true);
+      assert.equal(await password.isEditable(), true);
+      console.log(`Pending login at ${width}px: submitted credentials preserved and editable after failure`);
 
       await go('Sign up');
       await signup.waitFor();
@@ -100,7 +122,20 @@ try {
       await email.fill('signup@example.invalid');
       await password.fill('signup-password');
       await main.getByRole('button', { name: 'Create account', exact: true }).press('Enter');
+      await page.waitForFunction(() => window.fixtureSignup.started);
+      const fullName = main.getByLabel('Full name', { exact: true });
+      for (const [field, expected] of [[fullName, 'Synthetic Member'], [email, 'signup@example.invalid'], [password, 'signup-password']]) {
+        await field.press('End');
+        await field.press('x');
+        assert.equal(await field.inputValue(), expected, 'Pending signup must preserve submitted details');
+      }
+      assert.equal(await main.getByRole('button', { name: 'Submitting...' }).isDisabled(), true);
+      await page.evaluate(() => window.fixtureSignup.finish());
       await main.getByRole('status').filter({ hasText: 'Check your email to verify your account.' }).waitFor();
+      assert.equal(await fullName.isEditable(), true);
+      assert.equal(await email.isEditable(), true);
+      assert.equal(await password.isEditable(), true);
+      console.log(`Pending signup at ${width}px: submitted details preserved and editable after confirmation`);
       assert.equal(await password.inputValue(), '', 'Clear the password after signup succeeds');
 
       await go('Log in');
