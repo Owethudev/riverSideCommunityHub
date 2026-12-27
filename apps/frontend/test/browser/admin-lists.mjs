@@ -12,7 +12,7 @@ const browser = await chromium.launch({
   ...(process.env.RIVERSIDE_CHROMIUM_PATH ? { executablePath: process.env.RIVERSIDE_CHROMIUM_PATH } : {}),
 });
 try {
-  for (const width of [390, 1280]) {
+  for (const width of [320, 390, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 850 }, serviceWorkers: 'block' });
     let release = () => {};
     let started = () => {};
@@ -25,7 +25,8 @@ try {
     postpone();
     let phase = 'initial';
     const member = { id: 'fixture-member', email: null, full_name: 'Fixture member', role: 'member', membership_expires_at: '2030-01-01T10:00:00Z' };
-    const donor = { id: 'fixture-donor', email: 'fixture-donor@example.test', created_at: '2026-12-01T10:00:00Z' };
+    const longEmail = 'long.community.member.name@example.test';
+    const donor = { id: 'fixture-donor', email: longEmail, created_at: '2026-12-01T10:00:00Z' };
     const reads = [];
     try {
       await context.route('**/*', async (route) => {
@@ -58,6 +59,7 @@ try {
             await wait;
             return route.fulfill({ json: list([{ ...member, full_name: 'Old filter result' }]) }).catch(() => {});
           }
+          if (phase === 'long-content' && isMember) return route.fulfill({ json: list([{ ...member, email: longEmail }]) });
           if (phase === 'empty' || pg === 2) return route.fulfill({ json: list([], pg, pg === 2 ? 20 : 0) });
           const row = isMember && url.searchParams.get('search') === 'new' ? { ...member, full_name: 'New filter result' } : isMember ? member : donor;
           return route.fulfill({ json: list([row], pg, 21) });
@@ -112,6 +114,25 @@ try {
       await filter.selectOption('member');
       await page.getByRole('cell', { name: /New filter result$/ }).waitFor();
       assert.ok(reads.some((read) => read.search === 'new' && read.role === 'member' && read.page === 1));
+      const assertLongEmailFits = async () => {
+        const cell = page.getByRole('cell', { name: longEmail });
+        await cell.waitFor();
+        const bounds = await cell.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const rect = element.getBoundingClientRect();
+          return {
+            cellLeft: rect.left, cellRight: rect.right,
+            clientWidth: element.clientWidth, scrollWidth: element.scrollWidth,
+            textRects: Array.from(range.getClientRects(), (textRect) => ({ left: textRect.left, right: textRect.right })),
+          };
+        });
+        assert.ok(bounds.scrollWidth <= bounds.clientWidth + 1, 'A table cell must not hide part of a valid email address');
+        assert.ok(bounds.textRects.every((rect) => rect.left >= bounds.cellLeft - 1 && rect.right <= bounds.cellRight + 1 && rect.right <= width), 'Every line of the email must fit inside its card and the viewport');
+      };
+      phase = 'long-content';
+      await apply.click();
+      await assertLongEmailFits();
       phase = 'malformed';
       await page.goto(new URL('/staff/donations', base).href, { waitUntil: 'domcontentloaded' });
       const donorHeading = page.getByRole('heading', { name: 'Donation-drive interests', exact: true });
@@ -124,12 +145,14 @@ try {
       phase = 'ready';
       await retry.press('Enter');
       await page.getByRole('cell', { name: donor.email }).waitFor();
+      await assertLongEmailFits();
       assert.equal(await donorHeading.evaluate((element) => element === document.activeElement), true);
       await page.getByRole('button', { name: 'Next' }).press('Enter');
       await page.getByText('No donation-drive interests on this page.', { exact: false }).waitFor();
       await page.getByRole('button', { name: 'Previous' }).press('Enter');
       await page.getByRole('cell', { name: donor.email }).waitFor();
       assert.deepEqual(errors, []);
+      console.log(`Admin email layout at ${width}px: complete member and donation email addresses passed`);
       console.log(`Admin lists at ${width}px: visible loading, malformed responses, filter races, recovery and empty-page navigation passed`);
     } finally {
       release();

@@ -116,7 +116,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .page-stack table, .page-stack thead, .page-stack tbody, .page-stack tr, .page-stack th, .page-stack td { display: block; }
   .page-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .page-stack tr { margin-bottom: 12px; border: 2px solid var(--ink); background: var(--surface); }
-  .page-stack td { display: grid; grid-template-columns: 42% 1fr; gap: 10px; border-bottom: 1px solid rgba(17,17,17,.2) !important; padding: 12px !important; }
+  .page-stack td { display: grid; grid-template-columns: 42% minmax(0, 1fr); overflow-wrap: anywhere; gap: 10px; border-bottom: 1px solid rgba(17,17,17,.2) !important; padding: 12px !important; }
   .page-stack td:last-child { border-bottom: 0 !important; }
   .page-stack td::before { content: attr(data-label); font-size: 10px; font-weight: 900; text-transform: uppercase; }
 }
