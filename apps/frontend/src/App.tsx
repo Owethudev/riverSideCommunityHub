@@ -50,9 +50,39 @@ function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
   const mainNavigation = useRef<HTMLElement>(null);
+  const accountNavigationRef = useRef<HTMLElement>(null);
   const lastLocationKey = useRef(locationKey);
   const mainContent = useRef<HTMLElement>(null);
   const mobileNavigationPending = useRef(false);
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)');
+    let wasDesktop = desktop.matches;
+    let hiddenFocus: EventTarget | null = null;
+    // CSS may hide a focused control before the media change event arrives.
+    const rememberHiddenFocus = (event: FocusEvent) => {
+      if (desktop.matches !== wasDesktop && (!event.relatedTarget || event.relatedTarget === document.body)) {
+        hiddenFocus = event.target;
+      }
+    };
+    const restoreResponsiveFocus = () => {
+      const active = document.activeElement;
+      const previous = active === document.body && hiddenFocus instanceof Node ? hiddenFocus : active;
+      hiddenFocus = null;
+      wasDesktop = desktop.matches;
+      if (wasDesktop) {
+        setMenuOpen(false);
+        if (previous === menuToggle.current) mainNavigation.current?.querySelector<HTMLElement>('a[href]')?.focus();
+      } else if (mainNavigation.current?.contains(previous) || accountNavigationRef.current?.contains(previous)) {
+        menuToggle.current?.focus();
+      }
+    };
+    document.addEventListener('focusout', rememberHiddenFocus);
+    desktop.addEventListener('change', restoreResponsiveFocus);
+    return () => {
+      document.removeEventListener('focusout', rememberHiddenFocus);
+      desktop.removeEventListener('change', restoreResponsiveFocus);
+    };
+  }, []);
   const signOutPending = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailure, setSignOutFailure] = useState<{ userId: string } | null>(null);
@@ -127,7 +157,7 @@ function Layout() {
           <button ref={menuToggle} className="menu-toggle" type="button" onKeyDown={closeMenuOnEscape} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen((open) => !open)}>
             <span>{menuOpen ? 'Close' : 'Menu'}</span><span aria-hidden="true" className="menu-toggle__icon">{menuOpen ? '×' : '≡'}</span>
           </button>
-          <nav aria-label="Account navigation" className="account-nav">
+          <nav ref={accountNavigationRef} aria-label="Account navigation" className="account-nav">
             {user ? <button className="text-button disabled:cursor-wait disabled:opacity-70" type="button" disabled={signingOut} onClick={() => void logOut()}>{logoutLabel}</button> : <><NavLink className="text-button" to="/login">Log in</NavLink><NavLink className="button button--small" to="/sign-up">Sign up</NavLink></>}
           </nav>
         </div>
