@@ -177,6 +177,65 @@ try {
       await context.close();
     }
   }
+  for (const width of [390, 1280]) {
+    const context = await browser.newContext({ viewport: { width, height: 850 }, serviceWorkers: 'block' });
+    let writes = 0;
+    let firstPageEmpty = false;
+    try {
+      await context.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() === 'OPTIONS' && url.origin === api.origin) return route.fulfill({ status: 204, headers });
+        if (request.method() !== 'GET') { writes += 1; return route.abort(); }
+        if (url.origin !== base.origin && url.origin !== api.origin) return route.abort();
+        if (url.pathname === '/src/auth/AuthContext.tsx') return route.fulfill({ contentType: 'text/javascript', body: `
+          const auth = { session: { access_token: 'fixture-token' }, user: { id: 'fixture-user' }, role: 'member', loading: false };
+          export const useAuth = () => auth;
+          export const AuthProvider = ({ children }) => children;
+        ` });
+        if (url.pathname === '/api/bookings') {
+          assert.equal(request.headers().authorization, 'Bearer fixture-token');
+          const pageNumber = Number(url.searchParams.get('page'));
+          const items = pageNumber === 1 && !firstPageEmpty ? [{
+            id: 'fixture-booking', starts_at: '2030-07-01T11:00:00Z', ends_at: '2030-07-01T12:00:00Z',
+            status: 'pending', resource: { name: 'Fixture Room' },
+          }] : [];
+          return route.fulfill({ headers, json: { items, total: pageNumber === 1 && !firstPageEmpty ? 21 : 0, page_size: 20, has_more: pageNumber === 1 && !firstPageEmpty } });
+        }
+        if (url.pathname.startsWith('/api/')) return route.abort();
+        return route.continue();
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(new URL('/member/bookings', base).href, { waitUntil: 'domcontentloaded' });
+      const history = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Booking history' }) });
+      const heading = history.getByRole('heading', { name: 'Booking history' });
+      const next = history.getByRole('button', { name: 'Next' });
+      const previous = history.getByRole('button', { name: 'Previous' });
+      await history.getByRole('heading', { name: 'Fixture Room' }).waitFor();
+      await next.press('Enter');
+      await history.locator('.state--empty').filter({ hasText: 'No bookings on this page.' }).waitFor();
+      assert.equal(await history.locator('.state--empty').filter({ hasText: 'You have no bookings.' }).count(), 0);
+      assert.equal(await heading.evaluate((element) => element === document.activeElement), true);
+      assert.equal(await previous.isEnabled(), true);
+      assert.equal(await next.isDisabled(), true);
+      await previous.press('Enter');
+      await history.getByRole('heading', { name: 'Fixture Room' }).waitFor();
+      assert.equal(await heading.evaluate((element) => element === document.activeElement), true);
+      assert.equal(await previous.isDisabled(), true);
+      assert.equal(await next.isEnabled(), true);
+      firstPageEmpty = true;
+      await next.press('Enter');
+      await history.locator('.state--empty').filter({ hasText: 'No bookings on this page.' }).waitFor();
+      await previous.press('Enter');
+      await history.locator('.state--empty').filter({ hasText: 'You have no bookings.' }).waitFor();
+      assert.equal(await history.getByRole('navigation', { name: 'Pagination' }).count(), 0);
+      assert.equal(await writes, 0);
+      console.log(`Member history pagination recovery at ${width}px: empty later page, keyboard Previous, truly empty first page passed`);
+    } finally {
+      await context.close();
+    }
+  }
 } finally {
   await browser.close();
 }
