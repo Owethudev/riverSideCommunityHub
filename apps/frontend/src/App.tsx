@@ -659,7 +659,7 @@ function Bookings({ create = false }: { create?: boolean }) {
   const [notes, setNotes] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [formMinimized, setFormMinimized] = useState(false);
+  const { minimized: formMinimized, setMinimized: setFormMinimized, minimizeButton, restoreButton } = useFormDisclosure();
   const [submitting, setSubmitting] = useState(false);
   const submissionInFlight = useRef(false);
   const [unconfirmedSubmission, setUnconfirmedSubmission] = useState(false);
@@ -844,7 +844,7 @@ function Bookings({ create = false }: { create?: boolean }) {
     </>}
   </section>;
   if (!create) return <Page title="My bookings" description="Review your current and past bookings."><div className="flex justify-end"><NavLink className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" to="/member/bookings/new">Create a booking</NavLink></div>{error && <ErrorState message={error} />}{history}</Page>;
-  return <Page title="My bookings" description="Request a resource and manage your pending bookings.">{error && <ErrorState message={error} />}{unconfirmedSubmission && <ErrorState message="Unable to confirm your booking request. Check your booking history before starting another request." />}{formMinimized ? <button className="rounded border border-slate-400 px-4 py-2" type="button" onClick={() => setFormMinimized(false)}>Restore booking form</button> : <FormCard title="Request a booking" headingRef={bookingFormHeading} onSubmit={submit}><div className="flex justify-end"><button className="text-sm underline" type="button" disabled={submitting} onClick={() => setFormMinimized(true)}>Minimize form</button></div><label className="block"><span className="font-medium">Resource</span><select required disabled={submitting || unconfirmedSubmission || resources.length === 0} value={selectedResource ? resourceId : ''} onChange={(event) => setResourceId(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2"><option value="">Select a resource</option>{resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></label>{resourceStatus === 'loading' && <p role="status" className="state state--loading">Loading resources…</p>}{resourceStatus === 'error' && <><ErrorState message="Unable to load resources. Please try again." /><button className="button button--small" type="button" onClick={retryResources}>Retry resources</button></>}{resourceStatus === 'ready' && resources.length === 0 && <EmptyState message="No resources are currently available." />}<label className="block"><span className="font-medium">Starts</span><input required type="datetime-local" value={startsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Ends</span><input required type="datetime-local" value={endsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Cellphone number</span><input required type="tel" inputMode="tel" autoComplete="tel" value={cellphone} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setCellphone(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" placeholder="e.g. +27 82 123 4567" /></label>{availabilityUrl && session && <BookingAvailability key={availabilityUrl} url={availabilityUrl} accessToken={session.access_token} />}<label className="block"><span className="font-medium">Notes</span><textarea value={notes} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setNotes(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>{message && <p role="status" className="text-green-700">{message}</p>}<SubmitButton busy={submitting} disabled={unconfirmedSubmission || !selectedResource}>Submit request</SubmitButton></FormCard>}{history}</Page>;
+  return <Page title="My bookings" description="Request a resource and manage your pending bookings.">{error && <ErrorState message={error} />}{unconfirmedSubmission && <ErrorState message="Unable to confirm your booking request. Check your booking history before starting another request." />}{formMinimized ? <button ref={restoreButton} className="rounded border border-slate-400 px-4 py-2" type="button" onClick={() => setFormMinimized(false)}>Restore booking form</button> : <FormCard title="Request a booking" headingRef={bookingFormHeading} onSubmit={submit}><div className="flex justify-end"><button ref={minimizeButton} className="text-sm underline" type="button" disabled={submitting} onClick={() => setFormMinimized(true)}>Minimize form</button></div><label className="block"><span className="font-medium">Resource</span><select required disabled={submitting || unconfirmedSubmission || resources.length === 0} value={selectedResource ? resourceId : ''} onChange={(event) => setResourceId(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2"><option value="">Select a resource</option>{resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></label>{resourceStatus === 'loading' && <p role="status" className="state state--loading">Loading resources…</p>}{resourceStatus === 'error' && <><ErrorState message="Unable to load resources. Please try again." /><button className="button button--small" type="button" onClick={retryResources}>Retry resources</button></>}{resourceStatus === 'ready' && resources.length === 0 && <EmptyState message="No resources are currently available." />}<label className="block"><span className="font-medium">Starts</span><input required type="datetime-local" value={startsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Ends</span><input required type="datetime-local" value={endsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Cellphone number</span><input required type="tel" inputMode="tel" autoComplete="tel" value={cellphone} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setCellphone(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" placeholder="e.g. +27 82 123 4567" /></label>{availabilityUrl && session && <BookingAvailability key={availabilityUrl} url={availabilityUrl} accessToken={session.access_token} />}<label className="block"><span className="font-medium">Notes</span><textarea value={notes} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setNotes(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>{message && <p role="status" className="text-green-700">{message}</p>}<SubmitButton busy={submitting} disabled={unconfirmedSubmission || !selectedResource}>Submit request</SubmitButton></FormCard>}{history}</Page>;
 }
 
 function BookingAvailability({ url, accessToken }: { url: string; accessToken: string }) {
@@ -1111,13 +1111,13 @@ function EventForm({ onPosted, listReady }: { onPosted: () => void; listReady: b
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [minimized, setMinimized] = useState(false);
+  const { minimized, setMinimized, minimizeButton, restoreButton } = useFormDisclosure();
   const submissionInFlight = useRef(false);
   const formHeading = useRef<HTMLHeadingElement>(null);
   const posterInput = useRef<HTMLInputElement>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!session || submissionInFlight.current || unconfirmed) return;
+    if (!session || minimized || submissionInFlight.current || unconfirmed) return;
     submissionInFlight.current = true;
     formHeading.current?.focus();
     setSubmitting(true);
@@ -1175,9 +1175,11 @@ function EventForm({ onPosted, listReady }: { onPosted: () => void; listReady: b
       setSubmitting(false);
     }
   };
-  if (minimized) return <section className="border-2 border-black bg-white p-4"><div className="flex items-center justify-between gap-4"><h2>Post a community event</h2><button className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => setMinimized(false)}>Restore form</button></div></section>;
-  return <FormCard title="Post a community event" headingRef={formHeading} onSubmit={submit}>
-    <div className="flex justify-end"><button className="text-sm underline" type="button" disabled={submitting || unconfirmed} onClick={() => setMinimized(true)}>Minimize form</button></div>
+  // Keep the file input mounted while collapsed so its native selection stays visible on restore.
+  return <>
+    {minimized && <section className="border-2 border-black bg-white p-4"><div className="flex items-center justify-between gap-4"><h2>Post a community event</h2><button ref={restoreButton} className="rounded border border-slate-400 px-3 py-1" type="button" onClick={() => setMinimized(false)}>Restore form</button></div></section>}
+    <FormCard title="Post a community event" headingRef={formHeading} onSubmit={submit} hidden={minimized}>
+    <div className="flex justify-end"><button ref={minimizeButton} className="text-sm underline" type="button" disabled={submitting || unconfirmed} onClick={() => setMinimized(true)}>Minimize form</button></div>
     <label className="block"><span className="font-medium">Event name</span><input required disabled={submitting} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
     <label className="block"><span className="font-medium">Poster image</span><input ref={posterInput} disabled={submitting} accept="image/*" type="file" onChange={(event) => setPosterFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
     <label className="block"><span className="font-medium">Starts</span><input required disabled={submitting} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>
@@ -1187,11 +1189,29 @@ function EventForm({ onPosted, listReady }: { onPosted: () => void; listReady: b
     {unconfirmed && <button className="button button--small" type="button" disabled={!listReady} onClick={() => { formHeading.current?.focus(); setUnconfirmed(false); setError(null); }}>I checked the posted events</button>}
     {message && <p role="status" className="text-green-700">{message}</p>}
     <SubmitButton busy={submitting} disabled={unconfirmed}>Post event</SubmitButton>
-  </FormCard>;
+    </FormCard>
+  </>;
+}
+
+function useFormDisclosure() {
+  const [minimized, setMinimizedState] = useState(false);
+  const minimizeButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const focusOnToggle = useRef(false);
+  const setMinimized = (next: boolean) => {
+    focusOnToggle.current = true;
+    setMinimizedState(next);
+  };
+  useLayoutEffect(() => {
+    if (!focusOnToggle.current) return;
+    focusOnToggle.current = false;
+    (minimized ? restoreButton : minimizeButton).current?.focus();
+  }, [minimized]);
+  return { minimized, setMinimized, minimizeButton, restoreButton };
 }
 
 function SubmitButton({ busy, disabled = false, children }: { busy: boolean; disabled?: boolean; children: ReactNode }) { return <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="submit" disabled={busy || disabled} aria-busy={busy}>{busy && <span className="button-spinner" aria-hidden="true" />}{busy ? 'Submitting...' : children}</button>; }
-function FormCard({ title, children, onSubmit, headingRef }: { title: string; children: ReactNode; onSubmit?: (event: FormEvent<HTMLFormElement>) => void; headingRef?: RefObject<HTMLHeadingElement> }) { return <form className="form-card max-w-lg space-y-4" onSubmit={onSubmit ?? ((event) => event.preventDefault())}><span className="section-label">FORM / ACTION</span><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>{children}</form>; }
+function FormCard({ title, children, onSubmit, headingRef, hidden }: { title: string; children: ReactNode; onSubmit?: (event: FormEvent<HTMLFormElement>) => void; headingRef?: RefObject<HTMLHeadingElement>; hidden?: boolean }) { return <form hidden={hidden} className="form-card max-w-lg space-y-4" onSubmit={onSubmit ?? ((event) => event.preventDefault())}><span className="section-label">FORM / ACTION</span><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>{children}</form>; }
 function LoadingState() { return <p role="status" className="state state--loading">Loading...</p>; }
 
 function PublicLoadingState() {

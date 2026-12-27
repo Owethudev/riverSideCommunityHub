@@ -1,3 +1,4 @@
+/* global document:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -79,6 +80,20 @@ try {
         await notes.fill('Fixture note');
       };
       await populate();
+      const minimize = page.getByRole('button', { name: 'Minimize form' });
+      const restore = page.getByRole('button', { name: 'Restore booking form' });
+      await minimize.press('Enter');
+      await restore.waitFor();
+      assert.equal(await restore.evaluate((element) => element === document.activeElement), true, 'Minimizing must move focus to Restore');
+      assert.equal(await mobile.isVisible(), false);
+      await restore.press('Enter');
+      await minimize.waitFor();
+      assert.equal(await minimize.evaluate((element) => element === document.activeElement), true, 'Restoring must return focus to Minimize');
+      assert.equal(await mobile.inputValue(), '+27821234567');
+      assert.equal(await notes.inputValue(), 'Fixture note');
+      assert.equal(await page.getByRole('combobox', { name: 'Resource' }).inputValue(), 'fixture-room');
+      assert.equal(posts.length, 0);
+      console.log(`Booking form disclosure at ${width}px: keyboard focus and draft preserved`);
       await submit.click();
       await started;
       assert.equal(await page.locator('select').first().isEnabled(), false, 'Resource must not change while submitting');
