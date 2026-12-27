@@ -1,4 +1,4 @@
-/* global document:readonly, Event:readonly */
+/* global document:readonly, Event:readonly, Buffer:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -71,6 +71,23 @@ try {
       await name.fill(' Fixture event ');
       await venue.fill(' Fixture venue ');
       await form.getByLabel('Starts', { exact: true }).fill('2030-07-01T10:00');
+      const poster = form.getByLabel('Poster image');
+      await poster.setInputFiles({ name: 'fixture-poster.png', mimeType: 'image/png', buffer: Buffer.from('synthetic fixture only') });
+      const minimize = form.getByRole('button', { name: 'Minimize form' });
+      const restore = page.getByRole('button', { name: 'Restore form', exact: true });
+      await minimize.press('Enter');
+      await restore.waitFor();
+      assert.equal(await restore.evaluate((element) => element === document.activeElement), true, 'Minimizing must move focus to Restore');
+      assert.equal(await poster.isVisible(), false);
+      await restore.press('Enter');
+      await minimize.waitFor();
+      assert.equal(await minimize.evaluate((element) => element === document.activeElement), true, 'Restoring must return focus to Minimize');
+      assert.equal(await poster.evaluate((element) => element.files?.[0]?.name), 'fixture-poster.png', 'Retain the native file selection');
+      assert.equal(await name.inputValue(), ' Fixture event ');
+      assert.equal(await venue.inputValue(), ' Fixture venue ');
+      assert.equal(posts.length, 0);
+      await poster.setInputFiles([]);
+      console.log(`Event form disclosure at ${width}px: keyboard focus and draft/poster preserved`);
       delayed = new Promise((resolve) => { release = resolve; });
       await submit.click();
       await form.getByText('Submitting...', { exact: true }).waitFor();

@@ -81,6 +81,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .page-stack textarea { min-height: 110px; }
 .page-stack label > span { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .05em; }
 .form-card { display: grid; gap: 17px; width: 100%; border: var(--rule); padding: 22px; box-shadow: 7px 7px 0 var(--ink); }
+.form-card[hidden] { display: none; }
 .form-card h2 { margin: 0; font-size: 32px; }
 .state { display: flex; gap: 13px; align-items: flex-start; border: 2px solid var(--ink) !important; padding: 18px 20px; background: var(--surface); color: var(--muted); }
 .state__mark { display: grid; min-width: 28px; height: 28px; place-items: center; background: var(--signal); color: var(--ink); font-weight: 900; }
