@@ -74,6 +74,13 @@ try {
       releaseFirst();
       await section.getByRole('alert').filter({ hasText: 'Booking service fixture unavailable' }).waitFor();
       assert.equal(await empty.count(), 0, 'An unavailable list cannot claim an empty list');
+      if (items.length) {
+        const resource = page.getByRole('combobox', { name: 'Resource' });
+        await resource.getByRole('option', { name: 'Fixture Room' }).waitFor({ state: 'attached' });
+        assert.equal(await resource.isEnabled(), true, 'History failure must not block the resource catalogue');
+        await resource.selectOption('room');
+        await page.getByLabel('Notes').fill('Fixture draft');
+      }
       retryRequested = true;
       await section.getByRole('button', { name: 'Try again' }).press('Enter');
       await loading.waitFor();
@@ -82,7 +89,9 @@ try {
       if (items.length) {
         await section.getByRole('heading', { name: 'Fixture Room' }).waitFor();
         await section.getByRole('button', { name: 'Cancel request' }).waitFor();
-        await page.getByRole('combobox', { name: 'Resource' }).getByRole('option', { name: 'Fixture Room' }).waitFor({ state: 'attached' });
+        const resource = page.getByRole('combobox', { name: 'Resource' });
+        assert.equal(await resource.inputValue(), 'room');
+        assert.equal(await page.getByLabel('Notes').inputValue(), 'Fixture draft');
       } else {
         await empty.waitFor();
       }
@@ -92,6 +101,79 @@ try {
     } finally {
       releaseFirst();
       releaseRetry();
+      await context.close();
+    }
+  }
+  for (const width of [390, 1280]) {
+    const context = await browser.newContext({ viewport: { width, height: 850 }, serviceWorkers: 'block' });
+    let resourceReads = 0;
+    let resourcePhase = 'outage';
+    let historyReads = 0;
+    let writes = 0;
+    let release = () => {};
+    const pending = new Promise((resolve) => { release = resolve; });
+    try {
+      await context.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() === 'OPTIONS' && url.origin === api.origin) return route.fulfill({ status: 204, headers });
+        if (request.method() !== 'GET') { writes += 1; return route.abort(); }
+        if (url.origin !== base.origin && url.origin !== api.origin) return route.abort();
+        if (url.pathname === '/src/auth/AuthContext.tsx') return route.fulfill({ contentType: 'text/javascript', body: `
+          const auth = { session: { access_token: 'fixture-token' }, user: { id: 'fixture-user' }, role: 'member', loading: false };
+          export const useAuth = () => auth;
+          export const AuthProvider = ({ children }) => children;
+        ` });
+        if (url.pathname === '/api/bookings') {
+          historyReads += 1;
+          return route.fulfill({ headers, json: { items: [{ id: 'fixture-booking', starts_at: '2030-07-01T11:00:00Z', ends_at: '2030-07-01T12:00:00Z', status: 'pending', resource: { name: 'Existing booking' } }], total: 1, page_size: 20, has_more: false } });
+        }
+        if (url.pathname === '/api/resources') {
+          resourceReads += 1;
+          if (resourcePhase === 'outage') { await pending; return route.fulfill({ headers, status: 503, json: { error: 'Fixture catalogue unavailable' } }).catch(() => {}); }
+          if (resourcePhase === 'malformed') return route.fulfill({ headers, json: { items: [null] } });
+          return route.fulfill({ headers, json: { items: [{ id: 'room', name: 'Fixture Room' }] } });
+        }
+        if (url.pathname.startsWith('/api/')) return route.abort();
+        return route.continue();
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(new URL('/member/bookings/new', base).href, { waitUntil: 'domcontentloaded' });
+      const form = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Request a booking' }) });
+      const resource = form.getByRole('combobox', { name: 'Resource' });
+      const submit = form.getByRole('button', { name: 'Submit request' });
+      await page.getByRole('heading', { name: 'Existing booking' }).waitFor();
+      await form.getByText('Loading resources…', { exact: true }).waitFor();
+      assert.equal(await resource.isDisabled(), true);
+      assert.equal(await submit.isDisabled(), true);
+      await form.getByLabel('Notes').fill('Keep my draft');
+      release();
+      const error = form.getByRole('alert').filter({ hasText: 'Unable to load resources' });
+      const retry = form.getByRole('button', { name: 'Retry resources' });
+      await error.waitFor();
+      const initialHistoryReads = historyReads;
+      const initialResourceReads = resourceReads;
+      resourcePhase = 'malformed';
+      await retry.press('Enter');
+      await error.waitFor();
+      assert.equal(await resource.isDisabled(), true, 'Incomplete catalogue cannot enable booking');
+      assert.equal(await submit.isDisabled(), true);
+      assert.equal(await form.getByRole('heading', { name: 'Request a booking' }).evaluate((element) => element === document.activeElement), true);
+      resourcePhase = 'ready';
+      await retry.press('Enter');
+      await resource.getByRole('option', { name: 'Fixture Room' }).waitFor({ state: 'attached' });
+      assert.equal(await resource.isEnabled(), true);
+      await resource.selectOption('room');
+      assert.equal(await submit.isEnabled(), true);
+      assert.equal(await form.getByLabel('Notes').inputValue(), 'Keep my draft');
+      assert.equal(await page.getByRole('heading', { name: 'Existing booking' }).count(), 1);
+      assert.equal(historyReads, initialHistoryReads, 'Resource retries must not refetch history');
+      assert.equal(resourceReads, initialResourceReads + 2);
+      assert.equal(writes, 0);
+      console.log(`Independent booking resources at ${width}px: loading, failure, malformed response, recovery and retained history/draft passed`);
+    } finally {
+      release();
       await context.close();
     }
   }
