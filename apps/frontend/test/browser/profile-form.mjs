@@ -1,3 +1,4 @@
+/* global Event:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -35,6 +36,8 @@ try {
     let retryLoads = 0;
     let retryRequested = false;
     let saves = 0;
+    let releaseSave = () => {};
+    const delayedSave = new Promise((resolve) => { releaseSave = resolve; });
     try {
       await context.route('**/*', async (route) => {
         const request = route.request();
@@ -59,6 +62,7 @@ try {
           const body = request.postDataJSON();
           if (saves === 1) {
             assert.equal(body.full_name, 'First edit');
+            await delayedSave;
             return route.fulfill({ headers, json: { full_name: 'First edit' } });
           }
           assert.equal(body.full_name, 'Second edit');
@@ -92,7 +96,16 @@ try {
       assert.equal(await name.inputValue(), 'Original name');
 
       await name.fill('First edit');
-      await submit.press('Enter');
+      await page.locator('form').evaluate((form) => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+      await page.getByRole('button', { name: 'Submitting...' }).waitFor();
+      await name.press('End');
+      await name.press('x');
+      assert.equal(await name.inputValue(), 'First edit');
+      assert.equal(saves, 1, 'Same-tick profile save must send only one request');
+      releaseSave();
       await success.waitFor();
       await name.fill('Second edit');
       assert.equal(await success.count(), 0, 'Editing must clear the previous save confirmation');
@@ -119,6 +132,7 @@ try {
       console.log(`Profile at ${width}px: load retry, retained edits, transport/server errors, incomplete receipt, success passed`);
     } finally {
       releaseLoad();
+      releaseSave();
       await context.close();
     }
   }

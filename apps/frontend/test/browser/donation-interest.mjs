@@ -1,4 +1,4 @@
-/* global document:readonly */
+/* global document:readonly, Event:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 import { chromium } from 'playwright';
 
 const base = new URL(process.env.RIVERSIDE_BROWSER_URL ?? 'http://localhost:5173');
+assert.ok(['localhost', '127.0.0.1'].includes(base.hostname), 'Use a local fixture only');
 const browser = await chromium.launch({
   ...(process.env.RIVERSIDE_CHROMIUM_PATH
     ? { executablePath: process.env.RIVERSIDE_CHROMIUM_PATH }
@@ -76,7 +77,10 @@ try {
       assert.equal(await page.getByText('Your interest has been sent', { exact: false }).count(), 0);
       assert.equal(posts, 2);
 
-      await submit.press('Enter');
+      await page.locator('form').evaluate((form) => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
       const busy = page.getByRole('button', { name: 'Submitting...', exact: true });
       await busy.waitFor();
       assert.equal(await busy.isDisabled(), true);
@@ -90,7 +94,7 @@ try {
       assert.equal(await email.isEditable(), false);
       assert.equal(await amount.isEditable(), false);
       await amount.press('Enter');
-      assert.equal(posts, 3, 'Do not resubmit while a receipt is pending');
+      assert.equal(posts, 3, 'Do not resubmit in the same tick or while a receipt is pending');
       const outside = page.getByRole('link', { name: 'Skip to main content', exact: true });
       if (moveAway) await outside.focus();
       release();
