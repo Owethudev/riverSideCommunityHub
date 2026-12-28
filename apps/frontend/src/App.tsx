@@ -5,11 +5,12 @@ import type { FormEvent, KeyboardEvent, MouseEvent, ReactNode, RefObject } from 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
-import type { Booking, CommunityEvent, Notification, Resource } from '@riverside/shared';
+import type { CommunityEvent, Notification, Resource } from '@riverside/shared';
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
 import { parseBookingHistory, type BookingHistoryItem } from './lib/bookingHistory';
 import { parseBookingAvailability } from './lib/bookingAvailability';
+import { parseStaffBookingList, type StaffBookingItem, type StaffBookingListKind } from './lib/staffBookingList';
 import { loadPublicEvents, type PublicCommunityEvent } from './lib/publicEvents';
 import { loadPublicResources, type PublicResource } from './lib/publicResources';
 import { AdminDonationInterests, AdminMembers } from './admin/AdminLists';
@@ -914,39 +915,31 @@ function StaffPage({ path }: { path: string }) {
   return <Page title={page.title} description={page.description}><section className="overflow-x-auto rounded border border-slate-200 bg-white"><table className="w-full min-w-[500px] text-left text-sm"><caption className="p-4 text-left font-semibold">Current records</caption><thead className="border-y border-slate-200 bg-slate-50"><tr><th className="p-4" scope="col">Name</th><th className="p-4" scope="col">Status</th><th className="p-4" scope="col">Action</th></tr></thead><tbody><tr><td className="p-4 text-slate-600" colSpan={3}>{page.message}</td></tr></tbody></table></section></Page>;
 }
 
-type StaffBookingPage<T> =
+type StaffBookingPage =
   { status: 'loading' | 'error' } |
-  { status: 'ready'; items: T[]; pagination: { pageSize: number; total: number; hasMore: boolean } };
+  { status: 'ready'; items: StaffBookingItem[]; pagination: { pageSize: number; total: number; hasMore: boolean } };
 
-function useStaffBookingList<T extends Booking>(accessToken: string | undefined, endpoint: string) {
+function useStaffBookingList(accessToken: string | undefined, kind: StaffBookingListKind) {
+  const endpoint = kind === 'pending' ? '/api/staff/bookings' : '/api/staff/dashboard/booking-decisions';
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
-  const [state, setState] = useState<StaffBookingPage<T>>({ status: 'loading' });
+  const [state, setState] = useState<StaffBookingPage>({ status: 'loading' });
   useEffect(() => {
     if (!accessToken) return;
     const controller = new AbortController();
     setState({ status: 'loading' });
     void fetch(`${env.VITE_API_URL}${endpoint}?page=${page}&page_size=20`, {
       headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
-    }).then((response) => readApiResponse<{ items?: T[]; page?: number; page_size?: number; total?: number; has_more?: boolean } | null>(response))
-      .then((result) => {
+    }).then((response) => readApiResponse<unknown>(response))
+      .then((response) => {
         if (controller.signal.aborted) return;
-        if (!Array.isArray(result?.items) || result.page !== page ||
-          typeof result.page_size !== 'number' || !Number.isInteger(result.page_size) || result.page_size <= 0 ||
-          typeof result.total !== 'number' || !Number.isInteger(result.total) || result.total < 0 ||
-          typeof result.has_more !== 'boolean' ||
-          result.items.some((item) => !item || typeof item.id !== 'string' ||
-            typeof item.starts_at !== 'string' || !Number.isFinite(Date.parse(item.starts_at)) ||
-            typeof item.ends_at !== 'string' || !Number.isFinite(Date.parse(item.ends_at)) ||
-            (endpoint === '/api/staff/bookings' ? item.status !== 'pending' : !['approved', 'declined'].includes(item.status)))) {
-          throw new Error('Incomplete booking list response');
-        }
+        const result = parseStaffBookingList(response, kind, page, 20);
         setState({ status: 'ready', items: result.items, pagination: { pageSize: result.page_size, total: result.total, hasMore: result.has_more } });
       }).catch(() => {
         if (!controller.signal.aborted) setState({ status: 'error' });
       });
     return () => controller.abort();
-  }, [accessToken, endpoint, page, revision]);
+  }, [accessToken, endpoint, kind, page, revision]);
   return {
     state, page,
     changePage: (next: number) => { setState({ status: 'loading' }); setPage(next); },
@@ -956,8 +949,8 @@ function useStaffBookingList<T extends Booking>(accessToken: string | undefined,
 
 function StaffBookingQueue() {
   const { session, role } = useAuth();
-  const pending = useStaffBookingList<Booking & { profiles?: { full_name: string | null }; resources?: Resource }>(session?.access_token, '/api/staff/bookings');
-  const history = useStaffBookingList<Booking & { reviewed_at?: string; profiles?: { full_name: string | null }; reviewer?: { full_name: string | null }; resources?: { name: string } }>(session?.access_token, '/api/staff/dashboard/booking-decisions');
+  const pending = useStaffBookingList(session?.access_token, 'pending');
+  const history = useStaffBookingList(session?.access_token, 'history');
   const pendingHeading = useRef<HTMLHeadingElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
