@@ -77,7 +77,7 @@ try {
         }
         if (url.origin === api.origin && url.pathname === '/api/resources' && request.method() === 'GET') {
           if (request.headers().authorization === 'Bearer fixture-refresh') await resourceRelease.promise;
-          return route.fulfill({ json: { items: [{ id: 'meeting', name: 'Riverside Meeting Room', kind: 'Room', capacity: 24, description: 'Fixture facility', approval_required: false }] } });
+          return route.fulfill({ json: { items: [{ id: 'meeting', name: 'Riverside Meeting Room', kind: 'room', capacity: 24, description: 'Fixture facility', approval_required: false }] } });
         }
         if (url.origin === api.origin && ['/api/events', '/api/notifications'].includes(url.pathname) && request.method() === 'GET') {
           return route.fulfill({ json: { items: [] } });

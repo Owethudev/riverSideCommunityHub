@@ -17,7 +17,7 @@ const browser = await chromium.launch({
 const facilities = ['Riverside Meeting Room', 'Community Hall'].map((name, index) => ({
   id: String(index + 1),
   name,
-  kind: 'Room',
+  kind: 'room',
   capacity: 24,
   description: 'Fixture facility',
   approval_required: false,
