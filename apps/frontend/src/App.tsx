@@ -9,6 +9,7 @@ import type { Booking, CommunityEvent, Notification, Resource } from '@riverside
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
 import { parseBookingHistory, type BookingHistoryItem } from './lib/bookingHistory';
+import { parseBookingAvailability } from './lib/bookingAvailability';
 import { loadPublicEvents, type PublicCommunityEvent } from './lib/publicEvents';
 import { loadPublicResources, type PublicResource } from './lib/publicResources';
 import { AdminDonationInterests, AdminMembers } from './admin/AdminLists';
@@ -845,11 +846,18 @@ function Bookings({ create = false }: { create?: boolean }) {
     </>}
   </section>;
   if (!create) return <Page title="My bookings" description="Review your current and past bookings."><div className="flex justify-end"><NavLink className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" to="/member/bookings/new">Create a booking</NavLink></div>{error && <ErrorState message={error} />}{history}</Page>;
-  return <Page title="My bookings" description="Request a resource and manage your pending bookings.">{error && <ErrorState message={error} />}{unconfirmedSubmission && <ErrorState message="Unable to confirm your booking request. Check your booking history before starting another request." />}{formMinimized ? <button ref={restoreButton} className="rounded border border-slate-400 px-4 py-2" type="button" onClick={() => setFormMinimized(false)}>Restore booking form</button> : <FormCard title="Request a booking" headingRef={bookingFormHeading} onSubmit={submit}><div className="flex justify-end"><button ref={minimizeButton} className="text-sm underline" type="button" disabled={submitting} onClick={() => setFormMinimized(true)}>Minimize form</button></div><label className="block"><span className="font-medium">Resource</span><select required disabled={submitting || unconfirmedSubmission || resources.length === 0} value={selectedResource ? resourceId : ''} onChange={(event) => setResourceId(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2"><option value="">Select a resource</option>{resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></label>{resourceStatus === 'loading' && <p role="status" className="state state--loading">Loading resources…</p>}{resourceStatus === 'error' && <><ErrorState message="Unable to load resources. Please try again." /><button className="button button--small" type="button" onClick={retryResources}>Retry resources</button></>}{resourceStatus === 'ready' && resources.length === 0 && <EmptyState message="No resources are currently available." />}<label className="block"><span className="font-medium">Starts</span><input required type="datetime-local" value={startsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Ends</span><input required type="datetime-local" value={endsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Cellphone number</span><input required type="tel" inputMode="tel" autoComplete="tel" value={cellphone} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setCellphone(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" placeholder="e.g. +27 82 123 4567" /></label>{availabilityUrl && session && <BookingAvailability key={availabilityUrl} url={availabilityUrl} accessToken={session.access_token} />}<label className="block"><span className="font-medium">Notes</span><textarea value={notes} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setNotes(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>{message && <p role="status" className="text-green-700">{message}</p>}<SubmitButton busy={submitting} disabled={unconfirmedSubmission || !selectedResource}>Submit request</SubmitButton></FormCard>}{history}</Page>;
+  return <Page title="My bookings" description="Request a resource and manage your pending bookings.">{error && <ErrorState message={error} />}{unconfirmedSubmission && <ErrorState message="Unable to confirm your booking request. Check your booking history before starting another request." />}{formMinimized ? <button ref={restoreButton} className="rounded border border-slate-400 px-4 py-2" type="button" onClick={() => setFormMinimized(false)}>Restore booking form</button> : <FormCard title="Request a booking" headingRef={bookingFormHeading} onSubmit={submit}><div className="flex justify-end"><button ref={minimizeButton} className="text-sm underline" type="button" disabled={submitting} onClick={() => setFormMinimized(true)}>Minimize form</button></div><label className="block"><span className="font-medium">Resource</span><select required disabled={submitting || unconfirmedSubmission || resources.length === 0} value={selectedResource ? resourceId : ''} onChange={(event) => setResourceId(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2"><option value="">Select a resource</option>{resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></label>{resourceStatus === 'loading' && <p role="status" className="state state--loading">Loading resources…</p>}{resourceStatus === 'error' && <><ErrorState message="Unable to load resources. Please try again." /><button className="button button--small" type="button" onClick={retryResources}>Retry resources</button></>}{resourceStatus === 'ready' && resources.length === 0 && <EmptyState message="No resources are currently available." />}<label className="block"><span className="font-medium">Starts</span><input required type="datetime-local" value={startsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setStartsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Ends</span><input required type="datetime-local" value={endsAt} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setEndsAt(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label><label className="block"><span className="font-medium">Cellphone number</span><input required type="tel" inputMode="tel" autoComplete="tel" value={cellphone} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setCellphone(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" placeholder="e.g. +27 82 123 4567" /></label>{availabilityUrl && session && <BookingAvailability key={availabilityUrl} url={availabilityUrl} accessToken={session.access_token} resourceId={resourceId} start={start.toISOString()} end={end.toISOString()} />}<label className="block"><span className="font-medium">Notes</span><textarea value={notes} readOnly={submitting || unconfirmedSubmission} onChange={(event) => setNotes(event.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2" /></label>{message && <p role="status" className="text-green-700">{message}</p>}<SubmitButton busy={submitting} disabled={unconfirmedSubmission || !selectedResource}>Submit request</SubmitButton></FormCard>}{history}</Page>;
 }
 
-function BookingAvailability({ url, accessToken }: { url: string; accessToken: string }) {
+function BookingAvailability({ url, accessToken, resourceId, start, end }: { url: string; accessToken: string; resourceId: string; start: string; end: string }) {
   const [status, setStatus] = useState<'checking' | 'clear' | 'conflict' | 'unavailable'>('checking');
+  const [revision, setRevision] = useState(0);
+  const statusRegion = useRef<HTMLDivElement>(null);
+  const retry = () => {
+    statusRegion.current?.focus();
+    setStatus('checking');
+    setRevision((current) => current + 1);
+  };
   useEffect(() => {
     const controller = new AbortController();
     setStatus('checking');
@@ -857,16 +865,15 @@ function BookingAvailability({ url, accessToken }: { url: string; accessToken: s
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: controller.signal,
     })
-      .then((response) => readApiResponse<{ bookings?: unknown }>(response))
-      .then(({ bookings }) => {
-        if (!Array.isArray(bookings)) throw new Error('Missing booking availability');
-        if (!controller.signal.aborted) setStatus(bookings.length > 0 ? 'conflict' : 'clear');
+      .then((response) => readApiResponse<unknown>(response))
+      .then((result) => {
+        if (!controller.signal.aborted) setStatus(parseBookingAvailability(result, resourceId, start, end) ? 'conflict' : 'clear');
       })
       .catch(() => {
         if (!controller.signal.aborted) setStatus('unavailable');
       });
     return () => controller.abort();
-  }, [url, accessToken]);
+  }, [url, accessToken, resourceId, start, end, revision]);
 
   const feedback = {
     checking: ['border-slate-200 bg-white text-slate-700', 'Checking availability…'],
@@ -875,7 +882,10 @@ function BookingAvailability({ url, accessToken }: { url: string; accessToken: s
     unavailable: ['border-amber-300 bg-amber-50 text-amber-900', 'Availability couldn’t be checked. You can still submit a booking request.'],
   };
   const [style, message] = feedback[status];
-  return <div role="status"><p className={`rounded border p-3 ${style}`}>{message}</p></div>;
+  return <div>
+    <div ref={statusRegion} role="status" tabIndex={-1}><p className={`rounded border p-3 ${style}`}>{message}</p></div>
+    {status === 'unavailable' && <button className="button button--small mt-2" type="button" onClick={retry}>Retry availability</button>}
+  </div>;
 }
 
 const staffPages: Record<string, { title: string; description: string; message: string }> = {
