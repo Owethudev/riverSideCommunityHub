@@ -395,6 +395,7 @@ function DonationDrive() {
   const [amount, setAmount] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submissionInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const confirmation = useRef<HTMLParagraphElement>(null);
   const shouldFocusConfirmation = useRef(false);
@@ -403,7 +404,8 @@ function DonationDrive() {
   }, [submitted]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || submissionInFlight.current) return;
+    submissionInFlight.current = true;
     const form = event.currentTarget;
     setSubmitting(true);
     setError(null);
@@ -423,6 +425,7 @@ function DonationDrive() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to submit your interest.');
     } finally {
+      submissionInFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -440,6 +443,7 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submissionInFlight = useRef(false);
   const active = useRef(false);
   useLayoutEffect(() => {
     active.current = true;
@@ -447,7 +451,8 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
   }, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || submissionInFlight.current) return;
+    submissionInFlight.current = true;
     setSubmitting(true);
     setMessage(null);
     setError(null);
@@ -465,6 +470,7 @@ function AuthPage({ signUp = false }: { signUp?: boolean }) {
     } catch (reason) {
       if (active.current) setError(reason instanceof Error ? reason.message : 'Unable to complete the request. Please try again.');
     } finally {
+      submissionInFlight.current = false;
       if (active.current) setSubmitting(false);
     }
   };
@@ -578,6 +584,7 @@ function Profile() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const saveInFlight = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const accessToken = session?.access_token;
   useEffect(() => {
@@ -609,7 +616,8 @@ function Profile() {
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!accessToken || saving || loadState.status !== 'ready') return;
+    if (!accessToken || saving || saveInFlight.current || loadState.status !== 'ready') return;
+    saveInFlight.current = true;
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -626,6 +634,7 @@ function Profile() {
     } catch {
       setError('Unable to confirm your profile update. Please check your connection and try again.');
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   };

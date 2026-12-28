@@ -115,6 +115,10 @@ try {
         await main.focus();
         await page.setViewportSize({ width: 1280, height: 850 });
         await page.waitForFunction(() => !window.matchMedia('(max-width: 767px)').matches);
+        // Let the browser deliver the desktop media-query change before starting
+        // the next independent breakpoint scenario; the CSS query alone can
+        // update before the change event is delivered.
+        await page.evaluate(() => new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
         assert.ok(await isFocused(main), 'Visible content focus is preserved on resize');
         await facilities.focus();
         await page.setViewportSize({ width: 767, height: 850 });

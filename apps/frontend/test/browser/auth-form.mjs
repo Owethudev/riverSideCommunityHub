@@ -1,4 +1,4 @@
-/* global window:readonly, document:readonly */
+/* global window:readonly, document:readonly, Event:readonly */
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import process from 'node:process';
@@ -44,8 +44,8 @@ try {
             let finishLogin;
             let finishSignup;
             let finishRejectedLogin;
-            window.fixtureSignup = { started: false, finish: () => finishSignup() };
-            window.fixtureRejectedLogin = { started: false, finish: () => finishRejectedLogin() };
+            window.fixtureSignup = { started: false, calls: 0, finish: () => finishSignup() };
+            window.fixtureRejectedLogin = { started: false, calls: 0, finish: () => finishRejectedLogin() };
             window.fixtureLogin = { started: false, finish: () => finishLogin() };
             export const supabase = { auth: {
               getSession: async () => ({ data: { session: null } }),
@@ -55,6 +55,7 @@ try {
               },
               signInWithPassword: async ({ email, password }) => {
                 if (password === 'login-password') {
+                  window.fixtureRejectedLogin.calls += 1;
                   await new Promise((resolve) => { finishRejectedLogin = resolve; window.fixtureRejectedLogin.started = true; });
                 }
                 if (email !== 'login@example.invalid' || !['valid-login-password', 'slow-login-password'].includes(password)) {
@@ -67,6 +68,7 @@ try {
                 return { error: null };
               },
               signUp: async ({ email, password, options }) => {
+                window.fixtureSignup.calls += 1;
                 if (email !== 'signup@example.invalid' || password !== 'signup-password' || options?.data?.full_name !== 'Synthetic Member')
                   return { error: new Error('Fixture signup details invalid') };
                 await new Promise((resolve) => { finishSignup = resolve; window.fixtureSignup.started = true; });
@@ -96,8 +98,12 @@ try {
       assert.equal(await password.getAttribute('autocomplete'), 'current-password');
       await email.fill('login@example.invalid');
       await password.fill('login-password');
-      await main.getByRole('button', { name: 'Log in', exact: true }).press('Enter');
+      await main.locator('form').evaluate((form) => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
       await page.waitForFunction(() => window.fixtureRejectedLogin.started);
+      assert.equal(await page.evaluate(() => window.fixtureRejectedLogin.calls), 1, 'Same-tick login must send only one request');
       await email.focus();
       await email.press('End');
       await email.press('x');
@@ -121,8 +127,12 @@ try {
       await main.getByLabel('Full name', { exact: true }).fill('Synthetic Member');
       await email.fill('signup@example.invalid');
       await password.fill('signup-password');
-      await main.getByRole('button', { name: 'Create account', exact: true }).press('Enter');
+      await main.locator('form').evaluate((form) => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
       await page.waitForFunction(() => window.fixtureSignup.started);
+      assert.equal(await page.evaluate(() => window.fixtureSignup.calls), 1, 'Same-tick signup must send only one request');
       const fullName = main.getByLabel('Full name', { exact: true });
       for (const [field, expected] of [[fullName, 'Synthetic Member'], [email, 'signup@example.invalid'], [password, 'signup-password']]) {
         await field.press('End');
