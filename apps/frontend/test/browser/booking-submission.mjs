@@ -55,7 +55,7 @@ try {
             return route.fulfill({ status: 201, headers, json: { id: 'fixture-booking', status: phase, resource_id: body.resource_id } });
           }
           if (request.method() !== 'GET') return route.abort();
-          if (url.pathname === '/api/bookings') return route.fulfill({ headers, json: { items: [] } });
+          if (url.pathname === '/api/bookings') return route.fulfill({ headers, json: { items: [], page: 1, page_size: 20, total: 0, has_more: false } });
           if (url.pathname === '/api/resources') return route.fulfill({ headers, json: { items: [{ id: 'fixture-room', name: 'Fixture Room' }] } });
           if (url.pathname === '/api/resources/fixture-room/availability') return route.fulfill({ headers, json: { bookings: [] } });
           return route.abort();

@@ -57,7 +57,7 @@ try {
           }
           retryReads += 1;
           await retry;
-          return route.fulfill({ headers, json: { items, total: items.length, page_size: 20, has_more: false } });
+          return route.fulfill({ headers, json: { items, total: items.length, page: 1, page_size: 20, has_more: false } });
         }
         return route.continue();
       });
@@ -126,7 +126,7 @@ try {
         ` });
         if (url.pathname === '/api/bookings') {
           historyReads += 1;
-          return route.fulfill({ headers, json: { items: [{ id: 'fixture-booking', starts_at: '2030-07-01T11:00:00Z', ends_at: '2030-07-01T12:00:00Z', status: 'pending', resource: { name: 'Existing booking' } }], total: 1, page_size: 20, has_more: false } });
+          return route.fulfill({ headers, json: { items: [{ id: 'fixture-booking', starts_at: '2030-07-01T11:00:00Z', ends_at: '2030-07-01T12:00:00Z', status: 'pending', resource: { name: 'Existing booking' } }], total: 1, page: 1, page_size: 20, has_more: false } });
         }
         if (url.pathname === '/api/resources') {
           resourceReads += 1;
@@ -200,7 +200,7 @@ try {
             id: 'fixture-booking', starts_at: '2030-07-01T11:00:00Z', ends_at: '2030-07-01T12:00:00Z',
             status: 'pending', resource: { name: 'Fixture Room' },
           }] : [];
-          return route.fulfill({ headers, json: { items, total: pageNumber === 1 && !firstPageEmpty ? 21 : 0, page_size: 20, has_more: pageNumber === 1 && !firstPageEmpty } });
+          return route.fulfill({ headers, json: { items, total: pageNumber === 1 && !firstPageEmpty ? 21 : 0, page: pageNumber, page_size: 20, has_more: pageNumber === 1 && !firstPageEmpty } });
         }
         if (url.pathname.startsWith('/api/')) return route.abort();
         return route.continue();
@@ -232,6 +232,79 @@ try {
       assert.equal(await history.getByRole('navigation', { name: 'Pagination' }).count(), 0);
       assert.equal(await writes, 0);
       console.log(`Member history pagination recovery at ${width}px: empty later page, keyboard Previous, truly empty first page passed`);
+    } finally {
+      await context.close();
+    }
+  }
+  for (const [width, path] of [[390, '/member/bookings'], [1280, '/member/bookings/new']]) {
+    const context = await browser.newContext({ viewport: { width, height: 850 }, serviceWorkers: 'block' });
+    const valid = { id: 'fixture-booking', starts_at: '2030-07-01T11:00:00Z', ends_at: '2030-07-01T12:00:00Z', status: 'pending', resource: { name: 'Fixture Room' } };
+    const receipt = { items: [valid], page: 1, page_size: 20, total: 1, has_more: false };
+    const responses = [
+      { ...receipt, items: [null] },
+      { ...receipt, items: [{ ...valid, starts_at: 'not a date' }] },
+      { ...receipt, items: [{ ...valid, status: 'unknown' }] },
+      { ...receipt, items: [{ ...valid, resource: { name: {} } }] },
+      { ...receipt, items: [valid, valid] },
+      { ...receipt, page: 2 },
+      { ...receipt, total: -1 },
+      { ...receipt, has_more: 'false' },
+      receipt,
+    ];
+    let phase = 0;
+    let writes = 0;
+    let resourceReads = 0;
+    try {
+      await context.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() === 'OPTIONS' && url.origin === api.origin) return route.fulfill({ status: 204, headers });
+        if (request.method() !== 'GET') { writes += 1; return route.abort(); }
+        if (url.origin !== base.origin && url.origin !== api.origin) return route.abort();
+        if (url.pathname === '/src/auth/AuthContext.tsx') return route.fulfill({ contentType: 'text/javascript', body: `
+          const auth = { session: { access_token: 'fixture-token' }, user: { id: 'fixture-user' }, role: 'member', loading: false };
+          export const useAuth = () => auth;
+          export const AuthProvider = ({ children }) => children;
+        ` });
+        if (url.pathname === '/api/bookings') return route.fulfill({ headers, json: responses[phase] });
+        if (url.pathname === '/api/resources') {
+          resourceReads += 1;
+          return route.fulfill({ headers, json: { items: [{ id: 'room', name: 'Fixture Room' }] } });
+        }
+        if (url.pathname.startsWith('/api/')) return route.abort();
+        return route.continue();
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(new URL(path, base).href, { waitUntil: 'domcontentloaded' });
+      const history = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Booking history' }) });
+      const heading = history.getByRole('heading', { name: 'Booking history' });
+      const error = history.getByRole('alert').filter({ hasText: 'The booking service returned an incomplete response.' });
+      const retry = history.getByRole('button', { name: 'Try again' });
+      await error.waitFor();
+      if (path.endsWith('/new')) {
+        await page.getByRole('combobox', { name: 'Resource' }).selectOption('room');
+        await page.getByLabel('Notes').fill('Keep this fictional draft');
+      }
+      const initialResourceReads = resourceReads;
+      for (phase = 1; phase < responses.length - 1; phase += 1) {
+        await retry.press('Enter');
+        await error.waitFor();
+        assert.equal(await history.getByRole('button', { name: 'Cancel request' }).count(), 0);
+        assert.equal(await history.locator('.state--empty').count(), 0);
+        assert.equal(await heading.evaluate((element) => element === document.activeElement), true);
+      }
+      await retry.press('Enter');
+      await history.getByRole('heading', { name: 'Fixture Room' }).waitFor();
+      await history.getByRole('button', { name: 'Cancel request' }).waitFor();
+      assert.equal(await error.count(), 0);
+      assert.equal(await resourceReads, initialResourceReads);
+      if (path.endsWith('/new')) {
+        assert.equal(await page.getByRole('combobox', { name: 'Resource' }).inputValue(), 'room');
+        assert.equal(await page.getByLabel('Notes').inputValue(), 'Keep this fictional draft');
+      }
+      assert.equal(writes, 0);
+      console.log(`Member history malformed response recovery at ${width}px: eight invalid responses, retry, valid booking and retained draft passed`);
     } finally {
       await context.close();
     }

@@ -42,7 +42,7 @@ try {
         }
         if (url.pathname === '/api/resources') return route.fulfill({ headers, json: { items: [{ id: 'room', name: 'Fixture Room' }] } });
         if (url.pathname === '/api/bookings') {
-          return route.fulfill({ headers, json: { items: [booking], total: 1, page_size: 20, has_more: false } });
+          return route.fulfill({ headers, json: { items: [booking], total: 1, page: 1, page_size: 20, has_more: false } });
         }
         if (url.pathname === '/api/bookings/fixture-booking/cancel') {
           assert.equal(request.headers().authorization, 'Bearer fixture-token');
