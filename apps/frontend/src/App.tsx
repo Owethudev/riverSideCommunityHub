@@ -1232,7 +1232,17 @@ function PublicLoadingState() {
 }
 function EmptyState({ message }: { message: string }) { return <p className="state state--empty"><span className="state__mark">—</span>{message}</p>; }
 function ErrorState({ message }: { message: string }) { return <p role="alert" className="state state--error"><span className="state__mark">!</span>{message}</p>; }
-function PaginationControls({ page, pageSize, total, hasMore, onPageChange }: { page: number; pageSize: number; total: number; hasMore: boolean; onPageChange: (page: number) => void }) { return <nav className="pagination" aria-label="Pagination"><span>Page {page} of {Math.max(1, Math.ceil(total / pageSize))}</span><div><button type="button" disabled={page === 1} onClick={() => onPageChange(page - 1)}>Previous</button><button type="button" disabled={!hasMore} onClick={() => onPageChange(page + 1)}>Next</button></div></nav>; }
+function PaginationControls({ page, pageSize, total, hasMore, onPageChange }: { page: number; pageSize: number; total: number; hasMore: boolean; onPageChange: (page: number) => void }) {
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const outsideRange = page > lastPage;
+  return <nav className="pagination" aria-label="Pagination">
+    <span>{outsideRange ? `Page ${page} is outside the current range.` : `Page ${page} of ${lastPage}`}</span>
+    <div>
+      <button type="button" disabled={page === 1} onClick={() => onPageChange(Math.min(page - 1, lastPage))}>Previous</button>
+      <button type="button" disabled={outsideRange || !hasMore} onClick={() => onPageChange(page + 1)}>Next</button>
+    </div>
+  </nav>;
+}
 
 export function App() {
   return <Routes><Route element={<Layout />}><Route index element={<Home />} /><Route path="facilities" element={<Facilities />} /><Route path="donation-drive" element={<DonationDrive />} /><Route path="login" element={<AuthPage key="login" />} /><Route path="sign-up" element={<AuthPage key="signup" signUp />} /><Route path="member/dashboard" element={<MemberDashboard />} /><Route path="member/profile" element={<Profile />} /><Route path="member/bookings" element={<Bookings />} />{Object.keys(staffPages).map((path) => <Route key={path} path={path.replace(/^/, '').replace(/^\//, '')} element={<StaffPage path={path} />} />)}<Route path="*" element={<NotFound />} /></Route></Routes>;
