@@ -8,6 +8,7 @@ import { useAuth } from './auth/AuthContext';
 import type { Booking, CommunityEvent, Notification, Resource } from '@riverside/shared';
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
+import { parseBookingHistory, type BookingHistoryItem } from './lib/bookingHistory';
 import { loadPublicEvents } from './lib/publicEvents';
 import { loadPublicResources } from './lib/publicResources';
 import { AdminDonationInterests, AdminMembers } from './admin/AdminLists';
@@ -644,7 +645,7 @@ function Profile() {
 }
 function Bookings({ create = false }: { create?: boolean }) {
   const { loading, user, session } = useAuth();
-  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [bookings, setBookings] = useState<BookingHistoryItem[]>([]);
   const [bookingPage, setBookingPage] = useState(1);
   const [bookingPagination, setBookingPagination] = useState({ pageSize: 20, total: 0, hasMore: false });
   const [resourceState, setResourceState] = useState<
@@ -679,12 +680,12 @@ function Bookings({ create = false }: { create?: boolean }) {
     const headers = { Authorization: `Bearer ${accessToken}` };
     setHistoryState({ status: 'loading' });
     void fetch(`${env.VITE_API_URL}/api/bookings?page=${page}&page_size=20`, { headers, signal })
-      .then((response) => readApiResponse<{ items: Booking[]; page_size?: number; total?: number; has_more?: boolean }>(response))
-      .then((bookingResult) => {
+      .then((response) => readApiResponse<unknown>(response))
+      .then((response) => {
         if (signal.aborted) return;
-        if (!Array.isArray(bookingResult?.items)) throw new Error('The booking service returned an incomplete response.');
+        const bookingResult = parseBookingHistory(response, page, 20);
         setBookings(bookingResult.items);
-        setBookingPagination({ pageSize: bookingResult.page_size ?? 20, total: bookingResult.total ?? 0, hasMore: bookingResult.has_more ?? false });
+        setBookingPagination({ pageSize: bookingResult.page_size, total: bookingResult.total, hasMore: bookingResult.has_more });
         setHistoryState({ status: 'ready' });
       })
       .catch((reason: unknown) => {

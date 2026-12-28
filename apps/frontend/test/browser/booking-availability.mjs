@@ -46,7 +46,7 @@ try {
           ` });
         }
         if (url.pathname === '/api/profile') return route.fulfill({ headers, json: { role: 'member' } });
-        if (url.pathname === '/api/bookings') return route.fulfill({ headers, json: { items: [] } });
+        if (url.pathname === '/api/bookings') return route.fulfill({ headers, json: { items: [], page: 1, page_size: 20, total: 0, has_more: false } });
         if (url.pathname === '/api/resources') return route.fulfill({ headers, json: { items: [{ id: 'fixture-room', name: 'Fixture Room' }] } });
         if (url.pathname === '/api/resources/fixture-room/availability') {
           const end = url.searchParams.get('end');
