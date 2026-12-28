@@ -45,6 +45,12 @@ try {
           }
           if (pendingPhase === 'malformed') return route.fulfill({ json: {} });
           if (pendingPhase === 'invalid') return route.fulfill({ json: list([null]) });
+          if (pendingPhase === 'duplicates') return route.fulfill({ json: list([booking, booking]) });
+          if (pendingPhase === 'blank-id') return route.fulfill({ json: list([{ ...booking, id: ' ' }]) });
+          if (pendingPhase === 'reversed') return route.fulfill({ json: list([{ ...booking, ends_at: booking.starts_at }]) });
+          if (pendingPhase === 'invalid-name') return route.fulfill({ json: list([{ ...booking, resources: { name: {} } }]) });
+          if (pendingPhase === 'wrong-size') return route.fulfill({ json: { ...list([booking]), page_size: 10 } });
+          if (pendingPhase === 'too-many') return route.fulfill({ json: list(Array.from({ length: 21 }, (_, index) => ({ ...booking, id: 'booking-' + index }))) });
           const page = Number(url.searchParams.get('page'));
           if (pendingPhase === 'paginated') return route.fulfill({ json: list([booking], page, 41, page < 3) });
           if (pendingPhase === 'shrunk') return route.fulfill({ json: list(page === 1 ? [{ ...booking, id: 'fixture-remaining' }] : [], page, 20, false) });
@@ -55,6 +61,8 @@ try {
           historyCalls += 1;
           if (historyPhase === 'error') return route.fulfill({ status: 500, json: { error: 'Fixture history failure' } });
           if (historyPhase === 'malformed') return route.fulfill({ json: {} });
+          if (historyPhase === 'invalid-reviewer') return route.fulfill({ json: list([{ ...booking, status: 'approved', reviewer: { full_name: {} } }], Number(url.searchParams.get('page')), 21) });
+          if (historyPhase === 'invalid-review-date') return route.fulfill({ json: list([{ ...booking, status: 'approved', reviewed_at: 'invalid' }], Number(url.searchParams.get('page')), 21) });
           const page = Number(url.searchParams.get('page'));
           if (historyPhase === 'empty-page' && page === 2) return route.fulfill({ json: list([], page, 20, false) });
           return route.fulfill({ json: list([{ ...booking, id: 'fixture-history-' + page, status: 'approved',
@@ -89,11 +97,12 @@ try {
       await failure.waitFor();
       assert.equal(await empty.count(), 0);
       const historyBeforeRetry = historyCalls;
-      for (const phase of ['malformed', 'invalid']) {
+      for (const phase of ['malformed', 'invalid', 'duplicates', 'blank-id', 'reversed', 'invalid-name', 'wrong-size', 'too-many']) {
         pendingPhase = phase;
         await retry.press('Enter');
         await failure.waitFor();
         assert.equal(await empty.count(), 0);
+        assert.equal(await pending.getByRole('button', { name: 'Approve', exact: true }).count(), 0);
         assert.equal(await history.getByText('History room 1: approved', { exact: true }).count(), 1);
       }
       pendingPhase = 'populated';
@@ -108,9 +117,12 @@ try {
       await historyFailure.waitFor();
       assert.equal(await history.getByText('No booking decisions have been recorded.', { exact: false }).count(), 0);
       assert.equal(await pending.getByRole('heading', { name: 'Fixture room' }).count(), 1);
-      historyPhase = 'malformed';
-      await history.getByRole('button', { name: 'Try again' }).press('Enter');
-      await historyFailure.waitFor();
+      for (const phase of ['malformed', 'invalid-reviewer', 'invalid-review-date']) {
+        historyPhase = phase;
+        await history.getByRole('button', { name: 'Try again' }).press('Enter');
+        await historyFailure.waitFor();
+        assert.equal(await pending.getByRole('heading', { name: 'Fixture room' }).count(), 1);
+      }
       historyPhase = 'ready';
       await history.getByRole('button', { name: 'Try again' }).press('Enter');
       await history.getByText('History room 2: approved', { exact: true }).waitFor();
