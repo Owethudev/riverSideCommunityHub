@@ -213,9 +213,11 @@ try {
       const next = history.getByRole('button', { name: 'Next' });
       const previous = history.getByRole('button', { name: 'Previous' });
       await history.getByRole('heading', { name: 'Fixture Room' }).waitFor();
+      assert.equal(await history.getByText('Page 1 of 2', { exact: true }).count(), 1);
       await next.press('Enter');
       await history.locator('.state--empty').filter({ hasText: 'No bookings on this page.' }).waitFor();
       assert.equal(await history.locator('.state--empty').filter({ hasText: 'You have no bookings.' }).count(), 0);
+      assert.equal(await history.getByRole('navigation', { name: 'Pagination' }).getByText('Page 2 is outside the current range.', { exact: true }).count(), 1);
       assert.equal(await heading.evaluate((element) => element === document.activeElement), true);
       assert.equal(await previous.isEnabled(), true);
       assert.equal(await next.isDisabled(), true);

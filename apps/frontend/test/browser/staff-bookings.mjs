@@ -45,6 +45,9 @@ try {
           }
           if (pendingPhase === 'malformed') return route.fulfill({ json: {} });
           if (pendingPhase === 'invalid') return route.fulfill({ json: list([null]) });
+          const page = Number(url.searchParams.get('page'));
+          if (pendingPhase === 'paginated') return route.fulfill({ json: list([booking], page, 41, page < 3) });
+          if (pendingPhase === 'shrunk') return route.fulfill({ json: list(page === 1 ? [{ ...booking, id: 'fixture-remaining' }] : [], page, 20, false) });
           return route.fulfill({ json: list(pendingPhase === 'empty' ? [] : [booking]) });
         }
         if (url.origin === api.origin && url.pathname === '/api/staff/dashboard/booking-decisions' && request.method() === 'GET') {
@@ -60,7 +63,7 @@ try {
         if (url.origin === api.origin && url.pathname === '/api/staff/bookings/fixture-booking' && request.method() === 'PATCH') {
           assert.deepEqual(request.postDataJSON(), { status: 'approved' });
           decisions += 1;
-          pendingPhase = 'empty';
+          pendingPhase = pendingPhase === 'paginated' ? 'shrunk' : 'empty';
           return route.fulfill({ json: { ...booking, status: 'approved' } });
         }
         if (request.method() !== 'GET' || url.origin !== base.origin || url.pathname.startsWith('/api/')) return route.abort();
@@ -124,9 +127,29 @@ try {
       historyPhase = 'empty-page';
       await history.getByRole('button', { name: 'Next' }).press('Enter');
       await history.getByText('No booking decisions on this page.', { exact: false }).waitFor();
+      assert.equal(await history.getByRole('navigation', { name: 'Pagination' }).getByText('Page 2 is outside the current range.', { exact: true }).count(), 1);
+      assert.equal(await history.getByRole('button', { name: 'Next' }).isDisabled(), true);
       await history.getByRole('button', { name: 'Previous' }).press('Enter');
       await history.getByText('History room 1: approved', { exact: true }).waitFor();
       assert.deepEqual(errors, []);
+      pendingPhase = 'paginated';
+      historyPhase = 'ready';
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await pending.getByText('Page 1 of 3', { exact: true }).waitFor();
+      await pending.getByRole('button', { name: 'Next' }).press('Enter');
+      await pending.getByText('Page 2 of 3', { exact: true }).waitFor();
+      await pending.getByRole('button', { name: 'Next' }).press('Enter');
+      await pending.getByText('Page 3 of 3', { exact: true }).waitFor();
+      await pending.getByRole('button', { name: 'Approve', exact: true }).press('Enter');
+      await pending.getByText('Page 3 is outside the current range.', { exact: true }).waitFor();
+      assert.equal(await pending.getByRole('status').filter({ hasText: 'Booking decision saved.' }).count(), 1);
+      assert.equal(await pending.getByRole('button', { name: 'Next' }).isDisabled(), true);
+      await pending.getByRole('button', { name: 'Previous' }).press('Enter');
+      await pending.getByText('Page 1 of 1', { exact: true }).waitFor();
+      assert.equal(await pendingHeading.evaluate((element) => element === document.activeElement), true);
+      assert.equal(decisions, 2);
+      assert.deepEqual(errors, []);
+      console.log(`Staff pending page shrink at ${width}px: decision receipt, direct Previous recovery and keyboard focus passed`);
       console.log(`Staff booking queue at ${width}px: independent loading, failure, retry, pagination and decision refresh passed`);
     } finally {
       release();
