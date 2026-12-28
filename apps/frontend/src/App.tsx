@@ -9,8 +9,8 @@ import type { Booking, CommunityEvent, Notification, Resource } from '@riverside
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
 import { parseBookingHistory, type BookingHistoryItem } from './lib/bookingHistory';
-import { loadPublicEvents } from './lib/publicEvents';
-import { loadPublicResources } from './lib/publicResources';
+import { loadPublicEvents, type PublicCommunityEvent } from './lib/publicEvents';
+import { loadPublicResources, type PublicResource } from './lib/publicResources';
 import { AdminDonationInterests, AdminMembers } from './admin/AdminLists';
 import { supabase } from './lib/supabase';
 
@@ -257,7 +257,7 @@ function NotFound() {
 function Home() {
   const eventsHeading = useRef<HTMLHeadingElement>(null);
   const [eventState, setEventState] = useState<
-    { status: 'loading' | 'error' } | { status: 'ready'; events: CommunityEvent[] }
+    { status: 'loading' | 'error' } | { status: 'ready'; events: PublicCommunityEvent[] }
   >({ status: 'loading' });
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -292,7 +292,7 @@ function Facilities() {
   const { session } = useAuth();
   const accessToken = session?.access_token;
   const [resourceState, setResourceState] = useState<
-    { status: 'loading' | 'error' } | { status: 'ready'; resources: Resource[] }
+    { status: 'loading' | 'error' } | { status: 'ready'; resources: PublicResource[] }
   >({ status: 'loading' });
   const [revision, setRevision] = useState(0);
   const [selectedImage, setSelectedImage] = useState<FacilityImage | null>(null);
@@ -1038,7 +1038,7 @@ function EventManagement() {
   const { session } = useAuth();
   const heading = useRef<HTMLHeadingElement>(null);
   const [eventState, setEventState] = useState<
-    { status: 'loading' | 'error' } | { status: 'ready'; events: CommunityEvent[] }
+    { status: 'loading' | 'error' } | { status: 'ready'; events: PublicCommunityEvent[] }
   >({ status: 'loading' });
   const [revision, setRevision] = useState(0);
   const [deleteFeedback, setDeleteFeedback] = useState<{ status: 'success' | 'error'; message: string } | null>(null);
@@ -1052,11 +1052,6 @@ function EventManagement() {
     const controller = new AbortController();
     void loadPublicEvents(env.VITE_API_URL, controller.signal).then((events) => {
       if (controller.signal.aborted) return;
-      if (events.some((event) => !event || typeof event.id !== 'string' ||
-        typeof event.title !== 'string' || typeof event.venue !== 'string' ||
-        typeof event.starts_at !== 'string' || !Number.isFinite(Date.parse(event.starts_at)))) {
-        throw new Error('Incomplete posted events response');
-      }
       setEventState({ status: 'ready', events });
     }).catch(() => {
       if (!controller.signal.aborted) setEventState({ status: 'error' });

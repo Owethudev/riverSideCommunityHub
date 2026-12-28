@@ -99,6 +99,61 @@ try {
       }
     }
   }
+  // The listing renderer must recover from structurally invalid successful responses too.
+  for (const width of [390, 1280]) {
+    for (const item of cases) {
+      const context = await browser.newContext({ viewport: { width, height: 850 }, serviceWorkers: 'block' });
+      const valid = item.api === '/api/events'
+        ? { id: 'fixture-event', title: 'Fixture workshop', starts_at: '2030-07-01T11:00:00+02:00', venue: 'Fixture venue', poster_url: null }
+        : { id: 'fixture-room', name: 'Fixture room', kind: 'room', capacity: 24, description: null, approval_required: true };
+      const invalid = item.api === '/api/events' ? { ...valid, starts_at: 'not a date' } : { ...valid, approval_required: 'false' };
+      const responses = [[null], [valid, invalid], [valid, valid], [valid]];
+      let phase = 0;
+      let requests = 0;
+      let writes = 0;
+      try {
+        await context.route('**/*', async (route) => {
+          const request = route.request();
+          const url = new URL(request.url());
+          if (request.method() !== 'GET') { writes += 1; return route.abort(); }
+          if (url.pathname === item.api) {
+            requests += 1;
+            return route.fulfill({ headers: { 'access-control-allow-origin': base.origin }, json: { items: responses[phase] } });
+          }
+          return url.origin === base.origin ? route.continue() : route.abort();
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.goto(new URL(item.path, base).href, { waitUntil: 'domcontentloaded' });
+        const heading = page.getByRole('heading', { name: item.heading, exact: true });
+        const error = page.getByRole('alert').filter({ hasText: item.error });
+        const retry = page.getByRole('button', { name: 'Try again', exact: true });
+        const card = page.getByRole('heading', { name: valid.title ?? valid.name, exact: true });
+        await error.waitFor();
+        const initialReads = requests;
+        for (phase = 1; phase < responses.length - 1; phase += 1) {
+          await retry.press('Enter');
+          await error.waitFor();
+          assert.equal(await page.locator('.state--empty').count(), 0);
+          assert.equal(await card.count(), 0);
+          assert.equal(await heading.evaluate((el) => el === document.activeElement), true);
+        }
+        await retry.press('Enter');
+        await card.waitFor();
+        assert.equal(await error.count(), 0);
+        assert.equal(await retry.count(), 0);
+        assert.equal(await heading.evaluate((el) => el === document.activeElement), true);
+        assert.equal(requests, initialReads + 3);
+        assert.equal(writes, 0);
+        assert.deepEqual(errors, []);
+        console.log(`Public catalogue malformed response recovery at ${width}px: ${item.path} passed`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
 } finally {
   await browser.close();
 }

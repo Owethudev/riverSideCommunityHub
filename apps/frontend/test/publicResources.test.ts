@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { loadPublicResources } from '../src/lib/publicResources.ts';
 
 const base = 'https://example.test';
-const sample = { id: 'training', name: 'Training Room' };
+const sample = { id: 'training', name: 'Training Room', kind: 'room', description: null, capacity: 24, approval_required: true };
 
 test('guests can load a genuinely empty Facilities listing without credentials', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ items: [] }));
@@ -52,4 +52,25 @@ test('leaving Facilities cancels an obsolete request', async (t) => {
   const request = loadPublicResources(base, controller.signal);
   controller.abort();
   await assert.rejects(request, { name: 'AbortError' });
+});
+
+test('malformed facilities cannot render invalid capacity, approval rules or duplicate cards', async (t) => {
+  for (const items of [[null], [{ ...sample, id: '' }], [{ ...sample, name: {} }],
+    [{ ...sample, kind: 'unknown' }], [{ ...sample, capacity: -1 }],
+    [{ ...sample, approval_required: 'false' }], [{ ...sample, description: {} }], [sample, sample]]) {
+    const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ items }));
+    await assert.rejects(loadPublicResources(base, new AbortController().signal), /Unexpected facilities response/);
+    assert.equal(mock.mock.calls.length, 1);
+    mock.mock.restore();
+  }
+});
+
+test('both facility kinds and a nullable description remain usable after retry', async (t) => {
+  const equipment = { ...sample, id: 'projector', name: 'Projector', kind: 'equipment', capacity: 1, approval_required: false };
+  let corrected = false;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ items: corrected ? [sample, equipment] : [sample, null] }));
+  const signal = new AbortController().signal;
+  await assert.rejects(loadPublicResources(base, signal), /Unexpected facilities response/);
+  corrected = true;
+  assert.deepEqual(await loadPublicResources(base, signal), [sample, equipment]);
 });
