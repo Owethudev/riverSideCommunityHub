@@ -576,6 +576,11 @@ function MemberDashboard() {
 }
 function Profile() {
   const { session, loading, user } = useAuth();
+  if (!user) return loading ? <LoadingState /> : <Navigate to="/login" replace />;
+  // Keep the draft through token renewal, but never reuse it for another member.
+  return <ProfileForm key={user.id} accessToken={session?.access_token} loading={loading} />;
+}
+function ProfileForm({ accessToken, loading }: { accessToken: string | undefined; loading: boolean }) {
   const [fullName, setFullName] = useState('');
   const [loadState, setLoadState] = useState<
     { status: 'loading' | 'ready' } | { status: 'error'; message: string }
@@ -586,9 +591,11 @@ function Profile() {
   const [saving, setSaving] = useState(false);
   const saveInFlight = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const accessToken = session?.access_token;
+  const loaded = useRef(false);
   useEffect(() => {
-    if (!accessToken) return;
+    // Role verification still uses the current token. The form does not need
+    // to reload a successfully read profile on an ordinary token refresh.
+    if (loading || !accessToken || loaded.current) return;
     const controller = new AbortController();
     setLoadState({ status: 'loading' });
     setMessage(null);
@@ -600,6 +607,7 @@ function Profile() {
         if (!profile || (typeof profile.full_name !== 'string' && profile.full_name !== null)) {
           throw new Error('Unable to load your profile. Please try again.');
         }
+        loaded.current = true;
         setFullName(profile.full_name ?? '');
         setLoadState({ status: 'ready' });
       })
@@ -608,7 +616,7 @@ function Profile() {
         setLoadState({ status: 'error', message: reason instanceof Error ? reason.message : 'Unable to load your profile.' });
       });
     return () => controller.abort();
-  }, [accessToken, loadRevision]);
+  }, [accessToken, loading, loadRevision]);
   const retry = () => {
     headingRef.current?.focus();
     setLoadState({ status: 'loading' });
@@ -616,7 +624,7 @@ function Profile() {
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!accessToken || saving || saveInFlight.current || loadState.status !== 'ready') return;
+    if (loading || !accessToken || saving || saveInFlight.current || loadState.status !== 'ready') return;
     saveInFlight.current = true;
     setSaving(true);
     setMessage(null);
@@ -639,7 +647,6 @@ function Profile() {
     }
   };
   if (loading) return <LoadingState />;
-  if (!user) return <Navigate to="/login" replace />;
   return <Page title="My profile" description="Review and update your account details." headingRef={headingRef}>
     {loadState.status === 'loading' && <LoadingState />}
     {loadState.status === 'error' && <>
