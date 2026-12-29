@@ -662,7 +662,14 @@ function ProfileForm({ accessToken, loading }: { accessToken: string | undefined
   </Page>;
 }
 function Bookings({ create = false }: { create?: boolean }) {
-  const { loading, user, session } = useAuth();
+  const { loading, user } = useAuth();
+  if (!user) return loading ? <LoadingState /> : <Navigate to="/login" replace />;
+  // Keep same-member drafts across token renewal, but reset all booking
+  // state (including pending requests and pagination) for a different member.
+  return <MemberBookings key={user.id} create={create} />;
+}
+function MemberBookings({ create }: { create: boolean }) {
+  const { loading, session } = useAuth();
   const [bookings, setBookings] = useState<BookingHistoryItem[]>([]);
   const [bookingPage, setBookingPage] = useState(1);
   const [bookingPagination, setBookingPagination] = useState({ pageSize: 20, total: 0, hasMore: false });
@@ -759,7 +766,7 @@ function Bookings({ create = false }: { create?: boolean }) {
     : null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!session || !selectedResource || submissionInFlight.current || unconfirmedSubmission) return;
+    if (loading || !session || !selectedResource || submissionInFlight.current || unconfirmedSubmission) return;
     submissionInFlight.current = true;
     setSubmitting(true);
     setError(null);
@@ -811,7 +818,7 @@ function Bookings({ create = false }: { create?: boolean }) {
     }
   };
   const cancel = async (id: string, trigger: HTMLButtonElement) => {
-    if (!session || cancellationInFlight.current) return;
+    if (loading || !session || cancellationInFlight.current) return;
     cancellationInFlight.current = true;
     setCancellingId(id);
     setCancellationFeedback(null);
@@ -846,7 +853,6 @@ function Bookings({ create = false }: { create?: boolean }) {
     }
   };
   if (loading) return <LoadingState />;
-  if (!user) return <Navigate to="/login" replace />;
   const history = <section>
     <h2 ref={historyHeading} tabIndex={-1} className="text-xl font-semibold">Booking history</h2>
     {cancellationFeedback?.status === 'error' && <ErrorState message={cancellationFeedback.message} />}
