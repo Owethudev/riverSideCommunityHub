@@ -4,6 +4,50 @@ import { after, before, test } from 'node:test';
 
 const memberId = '00000000-0000-4000-8000-000000000001';
 const fixtureToken = 'synthetic-member-token';
+const adminId = '00000000-0000-4000-8000-000000000002';
+const adminToken = 'synthetic-admin-token';
+const staffId = '00000000-0000-4000-8000-000000000003';
+const staffToken = 'synthetic-staff-token';
+const identities = [
+  { token: fixtureToken, id: memberId, role: 'member' },
+  { token: adminToken, id: adminId, role: 'admin' },
+  { token: staffToken, id: staffId, role: 'staff' },
+] as const;
+const exportRows = [
+  {
+    id: 'fixture-1',
+    resources: { name: 'Hall, "A"' },
+    profiles: { full_name: '=1+1' },
+    cellphone: '+27000000000',
+    starts_at: '2030-09-10T10:00:00Z',
+    ends_at: '2030-09-10T11:00:00Z',
+    status: 'pending',
+    created_at: '2030-09-01T10:00:00Z',
+    reviewed_at: null,
+  },
+  {
+    id: 'fixture-2',
+    resources: { name: '＠fixture' },
+    profiles: { full_name: '  -fixture' },
+    cellphone: '0123456789',
+    starts_at: '2030-09-11T10:00:00Z',
+    ends_at: '2030-09-11T11:00:00Z',
+    status: 'approved',
+    created_at: '2030-09-02T10:00:00Z',
+    reviewed_at: null,
+  },
+  {
+    id: 'fixture-3',
+    resources: { name: 'Community Hall' },
+    profiles: { full_name: '\tFixture' },
+    cellphone: '0123456789',
+    starts_at: '2030-09-12T10:00:00Z',
+    ends_at: '2030-09-12T11:00:00Z',
+    status: 'approved',
+    created_at: '2030-09-03T10:00:00Z',
+    reviewed_at: null,
+  },
+];
 const calls: string[] = [];
 const unexpectedCalls: string[] = [];
 let api: Server;
@@ -33,10 +77,13 @@ before(async () => {
     calls.push(call);
     response.setHeader('Content-Type', 'application/json');
     if (call === 'GET /auth/v1/user') {
-      if (request.headers.authorization === `Bearer ${fixtureToken}`) {
+      const identity = identities.find(
+        ({ token }) => request.headers.authorization === `Bearer ${token}`,
+      );
+      if (identity) {
         response.end(
           JSON.stringify({
-            id: memberId,
+            id: identity.id,
             aud: 'authenticated',
             role: 'authenticated',
             user_metadata: {},
@@ -50,11 +97,23 @@ before(async () => {
     }
     if (
       call === 'GET /rest/v1/profiles' &&
-      url.searchParams.get('id') === `eq.${memberId}` &&
       url.searchParams.get('select') === 'role' &&
       request.headers.authorization === 'Bearer synthetic-service-key'
     ) {
-      response.end(JSON.stringify({ role: 'member' }));
+      const identity = identities.find(({ id }) => url.searchParams.get('id') === `eq.${id}`);
+      if (identity) {
+        response.end(JSON.stringify({ role: identity.role }));
+        return;
+      }
+    }
+    if (
+      call === 'GET /rest/v1/bookings' &&
+      request.headers.authorization === 'Bearer synthetic-service-key' &&
+      url.searchParams.get('select')?.includes('profiles!bookings_member_id_fkey(full_name)') &&
+      url.searchParams.get('select')?.includes('resources(name)')
+    ) {
+      response.setHeader('Content-Range', '0-2/3');
+      response.end(JSON.stringify(exportRows));
       return;
     }
     unexpectedCalls.push(call);
@@ -145,4 +204,44 @@ test('a verified fixture member must provide cellphone input before creating a b
   const body = await response.json();
   assert.match(JSON.stringify(body), /cellphone/i);
   assert.deepEqual(calls.slice(count), ['GET /auth/v1/user', 'GET /rest/v1/profiles']);
+});
+
+test('a staff member cannot export bookings but an administrator can', async () => {
+  const count = calls.length;
+  const denied = await fetch(apiUrl + '/api/staff/bookings/export.csv', {
+    headers: { Authorization: `Bearer ${staffToken}` },
+  });
+  assert.equal(denied.status, 403);
+  assert.deepEqual(calls.slice(count), ['GET /auth/v1/user', 'GET /rest/v1/profiles']);
+  const allowed = await fetch(apiUrl + '/api/staff/bookings/export.csv', {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(allowed.status, 200);
+  assert.match(allowed.headers.get('content-type') ?? '', /text\/csv/);
+  assert.match(allowed.headers.get('content-disposition') ?? '', /riverside-booking-history\.csv/);
+  assert.deepEqual(calls.slice(count), [
+    'GET /auth/v1/user',
+    'GET /rest/v1/profiles',
+    'GET /auth/v1/user',
+    'GET /rest/v1/profiles',
+    'GET /rest/v1/bookings',
+  ]);
+  await allowed.text();
+});
+
+test('CSV export keeps data in quoted cells and neutralizes spreadsheet formula prefixes', async () => {
+  const response = await fetch(apiUrl + '/api/staff/bookings/export.csv', {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(response.status, 200);
+  const rows = (await response.text()).split('\n');
+  assert.equal(rows.length, 4);
+  assert.equal(
+    rows[0],
+    '"Booking ID","Resource","Member","Cellphone","Starts","Ends","Status","Created","Reviewed"',
+  );
+  assert.ok(rows[1].startsWith(`"fixture-1","Hall, ""A""","'=1+1","'+27000000000",`));
+  assert.ok(rows[2].startsWith(`"fixture-2","'＠fixture","'  -fixture","0123456789",`));
+  assert.ok(rows[3].startsWith(`"fixture-3","Community Hall","'\tFixture","0123456789",`));
+  assert.ok(rows.slice(1).every((row) => row.endsWith(',""')));
 });
