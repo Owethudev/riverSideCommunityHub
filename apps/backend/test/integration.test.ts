@@ -14,21 +14,6 @@ const integrationConfig = {
 const integrationEnabled = Object.values(integrationConfig).every(Boolean);
 const integrationSkip = integrationEnabled ? false : 'Set TEST_SUPABASE_URL, TEST_SUPABASE_ANON_KEY, TEST_SUPABASE_SERVICE_ROLE_KEY, TEST_MEMBER_TOKEN, TEST_MEMBER_ID, and TEST_OTHER_MEMBER_TOKEN to run Supabase integration tests.';
 
-test('protected booking routes reject unauthenticated requests', { skip: integrationSkip }, async () => {
-  process.env.SUPABASE_URL = integrationConfig.url;
-  process.env.SUPABASE_ANON_KEY = integrationConfig.anonKey;
-  process.env.SUPABASE_SERVICE_ROLE_KEY = integrationConfig.serviceRoleKey;
-  process.env.CORS_ORIGIN = 'http://localhost:5173';
-  const { app } = await import('../src/app.js');
-  const server = createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, resolve));
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/bookings`);
-  assert.equal(response.status, 401);
-  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-});
-
 test('booking route validates required cellphone input', { skip: integrationSkip }, async () => {
   process.env.SUPABASE_URL = integrationConfig.url;
   process.env.SUPABASE_ANON_KEY = integrationConfig.anonKey;

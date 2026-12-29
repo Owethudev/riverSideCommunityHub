@@ -79,3 +79,28 @@ start the frontend development server with a loopback `API_URL` and set
 Run `npm run test:browser:booking -w @riverside/frontend` against that server.
 The booking and account-form tests supply their own local member and API responses;
 no real login or account creation is needed.
+
+## API authentication and database regressions
+
+After building the shared workspace, the backend test command runs credential-free
+HTTP tests against the real Express routes and authentication middleware. These
+tests use a loopback fixture for Supabase Auth and profile lookups and reject
+unexpected upstream operations:
+
+```sh
+npm run build -w @riverside/shared
+npm test -w @riverside/backend
+```
+
+They cover unauthenticated booking, profile, notification, email, staff, admin
+and event routes, an invalid session, member-only booking validation, and rejection
+of a member's admin export request. They exercise the application boundary, not
+Supabase's database policies.
+
+The remaining Supabase integration tests require a disposable, separately
+provisioned Supabase project with the application schema, two distinct synthetic
+members and non-production credentials: `TEST_SUPABASE_URL`,
+`TEST_SUPABASE_ANON_KEY`, `TEST_SUPABASE_SERVICE_ROLE_KEY`,
+`TEST_MEMBER_TOKEN`, `TEST_MEMBER_ID`, and `TEST_OTHER_MEMBER_TOKEN`.
+Do not use production credentials or real member records. A skipped integration
+test is not evidence that database authorization or RLS passed.
