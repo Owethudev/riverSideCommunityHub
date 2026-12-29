@@ -3,6 +3,7 @@ import { bookingDecisionSchema, paginationQuerySchema } from '@riverside/shared'
 import { supabaseAdmin } from '../config/supabase.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { bookingStatusEmail, getAuthEmail, sendToMany } from '../services/email.js';
+import { csvValue } from '../services/csv.js';
 
 export const staffBookingsRouter = Router();
 staffBookingsRouter.use(requireAuth, requireRole('staff', 'admin'));
@@ -49,10 +50,6 @@ staffBookingsRouter.get('/export.csv', requireRole('admin'), async (_request, re
     offset += pageSize;
   }
 
-  const csvValue = (value: unknown) => {
-    const text = value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value);
-    return `"${text.replace(/"/g, '""')}"`;
-  };
   const csvRows = [
     ['Booking ID', 'Resource', 'Member', 'Cellphone', 'Starts', 'Ends', 'Status', 'Created', 'Reviewed'].map(csvValue).join(','),
     ...rows.map((row) => {

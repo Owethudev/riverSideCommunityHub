@@ -104,3 +104,10 @@ members and non-production credentials: `TEST_SUPABASE_URL`,
 `TEST_MEMBER_TOKEN`, `TEST_MEMBER_ID`, and `TEST_OTHER_MEMBER_TOKEN`.
 Do not use production credentials or real member records. A skipped integration
 test is not evidence that database authorization or RLS passed.
+
+Booking history CSV exports are intended for human spreadsheet review. Values
+that resemble spreadsheet formulas (including international phone numbers with a
+leading plus sign) receive a text marker inside an escaped CSV field. Stored
+booking and member values are unchanged. When importing or re-saving CSV in a
+spreadsheet, use text columns for member, resource and cellphone fields: CSV
+does not preserve cell types in every spreadsheet application.
