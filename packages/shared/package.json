@@ -11,5 +11,5 @@
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
-  "dependencies": { "zod": "^3.23.8" }
+  "dependencies": { "zod": "^4.6.7" }
 }

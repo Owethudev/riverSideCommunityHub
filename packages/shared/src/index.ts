@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+// PostgreSQL accepts UUID-shaped identifiers (including existing seeded IDs).
+// Zod 4's stricter RFC UUID validation would reject some formerly valid records.
+const databaseId = z.guid({ error: 'Invalid uuid' });
+
 export const userRoleSchema = z.enum(['member', 'staff', 'admin']);
 export type UserRole = z.infer<typeof userRoleSchema>;
 
@@ -17,7 +21,7 @@ export const resourceKindSchema = z.enum(['room', 'equipment']);
 export type ResourceKind = z.infer<typeof resourceKindSchema>;
 
 export const resourceSchema = z.object({
-  id: z.string().uuid(),
+  id: databaseId,
   name: z.string(),
   kind: resourceKindSchema,
   category: z.string(),
@@ -29,9 +33,9 @@ export const resourceSchema = z.object({
 export type Resource = z.infer<typeof resourceSchema>;
 
 export const bookingSchema = z.object({
-  id: z.string().uuid(),
-  member_id: z.string().uuid(),
-  resource_id: z.string().uuid(),
+  id: databaseId,
+  member_id: databaseId,
+  resource_id: databaseId,
   starts_at: z.string().datetime(),
   ends_at: z.string().datetime(),
   status: bookingStatusSchema,
@@ -43,7 +47,7 @@ export const bookingSchema = z.object({
 export type Booking = z.infer<typeof bookingSchema>;
 
 export const createBookingSchema = z.object({
-  resource_id: z.string().uuid(),
+  resource_id: databaseId,
   starts_at: z.string().datetime(),
   ends_at: z.string().datetime(),
   cellphone: z.string().trim().min(7).max(25).regex(/^[+0-9()\s-]+$/, 'Enter a valid cellphone number.'),
@@ -78,7 +82,7 @@ export const paginatedResponseSchema = <T extends z.ZodTypeAny>(itemSchema: T) =
 });
 
 export const notificationSchema = z.object({
-  id: z.string().uuid(),
+  id: databaseId,
   title: z.string(),
   message: z.string(),
   read_at: z.string().datetime().nullable(),
@@ -87,7 +91,7 @@ export const notificationSchema = z.object({
 export type Notification = z.infer<typeof notificationSchema>;
 
 export const profileSchema = z.object({
-  id: z.string().uuid(),
+  id: databaseId,
   full_name: z.string().nullable(),
   role: userRoleSchema,
   membership_started_at: z.string().datetime(),
@@ -115,13 +119,13 @@ export const donationInterestSchema = z.object({
 export type DonationInterest = z.infer<typeof donationInterestSchema>;
 
 export const communityEventSchema = z.object({
-  id: z.string().uuid(),
+  id: databaseId,
   title: z.string(),
   poster_url: z.string().url().nullable(),
   starts_at: z.string().datetime(),
   ends_at: z.string().datetime().nullable(),
   venue: z.string(),
-  created_by: z.string().uuid(),
+  created_by: databaseId,
   created_at: z.string().datetime(),
 });
 export type CommunityEvent = z.infer<typeof communityEventSchema>;
