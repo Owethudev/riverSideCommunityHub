@@ -970,7 +970,7 @@ function useStaffBookingList(accessToken: string | undefined, kind: StaffBooking
 }
 
 function StaffBookingQueue() {
-  const { session, role } = useAuth();
+  const { session, role, user } = useAuth();
   const pending = useStaffBookingList(session?.access_token, 'pending');
   const history = useStaffBookingList(session?.access_token, 'history');
   const pendingHeading = useRef<HTMLHeadingElement>(null);
@@ -979,6 +979,16 @@ function StaffBookingQueue() {
   const [decisionFeedback, setDecisionFeedback] = useState<{ status: 'success' | 'error'; message: string } | null>(null);
   const [deciding, setDeciding] = useState(false);
   const decisionInFlight = useRef(false);
+  const [exporting, setExporting] = useState(false);
+  const exportRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    setExporting(false);
+    setError(null);
+    return () => {
+      exportRequest.current?.abort();
+      exportRequest.current = null;
+    };
+  }, [user?.id, role]);
   const decide = async (id: string, status: 'approved' | 'declined') => {
     if (!session || decisionInFlight.current || pending.state.status !== 'ready') return;
     decisionInFlight.current = true;
@@ -1013,25 +1023,46 @@ function StaffBookingQueue() {
     }
   };
   const downloadHistory = async () => {
-    if (!session) return;
+    if (!session || role !== 'admin' || exportRequest.current) return;
+    const controller = new AbortController();
+    exportRequest.current = controller;
+    setExporting(true);
+    setError(null);
     try {
-      const response = await fetch(`${env.VITE_API_URL}/api/staff/bookings/export.csv`, { headers: { Authorization: `Bearer ${session.access_token}` } });
-      if (!response.ok) throw new Error('Unable to export booking history.');
-      const url = window.URL.createObjectURL(await response.blob());
+      const response = await fetch(`${env.VITE_API_URL}/api/staff/bookings/export.csv`, {
+        headers: { Authorization: `Bearer ${session.access_token}` }, signal: controller.signal,
+      });
+      if (!response.ok || response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'text/csv') {
+        throw new Error('Unable to export booking history.');
+      }
+      const blob = await response.blob();
+      if (controller.signal.aborted || exportRequest.current !== controller) return;
+      if (!blob.size) throw new Error('Unable to export booking history.');
+      const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = url;
-      link.download = 'riverside-booking-history.csv';
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to export booking history.');
+      try {
+        link.href = url;
+        link.download = 'riverside-booking-history.csv';
+        link.click();
+      } finally {
+        link.remove();
+        window.URL.revokeObjectURL(url);
+      }
+    } catch {
+      if (!controller.signal.aborted && exportRequest.current === controller) {
+        setError('Unable to export booking history. Please try again.');
+      }
+    } finally {
+      if (exportRequest.current === controller) {
+        exportRequest.current = null;
+        setExporting(false);
+      }
     }
   };
   return <Page title="Bookings" description="Review requests and booking history.">
     {error && <ErrorState message={error} />}
     <section>
-      <div className="flex items-center justify-between gap-4"><h2 ref={pendingHeading} tabIndex={-1}>Pending requests</h2>{role === 'admin' && <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="button" onClick={() => void downloadHistory()}>Export booking history</button>}</div>
+      <div className="flex items-center justify-between gap-4"><h2 ref={pendingHeading} tabIndex={-1}>Pending requests</h2>{role === 'admin' && <button className="rounded bg-blue-700 px-4 py-2 font-semibold text-white" type="button" disabled={exporting} aria-busy={exporting} onClick={() => void downloadHistory()}>{exporting ? 'Exporting booking history...' : 'Export booking history'}</button>}</div>
       {deciding && <p role="status" className="state state--loading">Saving booking decision...</p>}
       {decisionFeedback && (decisionFeedback.status === 'error'
         ? <ErrorState message={decisionFeedback.message} />
