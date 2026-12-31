@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import type { UserRole } from '@riverside/shared';
@@ -18,7 +18,39 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-const pendingWelcomeKey = 'riverside.pendingWelcomeEmail';
+// The legacy unscoped flag cannot safely identify the account that signed up.
+const pendingWelcomeKey = (userId: string) => `riverside.pendingWelcomeEmail.${userId}`;
+
+function rememberPendingWelcome(userId: string) {
+  try {
+    window.localStorage.setItem(pendingWelcomeKey(userId), 'true');
+  } catch {
+    // Storage is optional; account creation must still succeed.
+  }
+}
+
+function consumePendingWelcome(userId: string): boolean {
+  try {
+    const key = pendingWelcomeKey(userId);
+    if (window.localStorage.getItem(key) !== 'true') return false;
+    window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function sendWelcomeEmail(accessToken: string) {
+  try {
+    await fetch(`${env.VITE_API_URL}/api/email/welcome`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+  } catch {
+    // This email is best-effort, separate from Supabase account confirmation.
+    // Do not retry an ambiguous delivery or surface it as a registration failure.
+  }
+}
 
 type AuthState = { session: Session | null };
 type RoleResult = { authState: AuthState; role: UserRole | null };
@@ -28,6 +60,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authState, setAuthState] = useState<AuthState | null>(null);
   const [roleResult, setRoleResult] = useState<RoleResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const welcomeRequested = useRef(new Set<string>());
+  const requestWelcome = useCallback((activeSession: Session) => {
+    const userId = activeSession.user.id;
+    if (welcomeRequested.current.has(userId)) return;
+    welcomeRequested.current.add(userId);
+    void sendWelcomeEmail(activeSession.access_token);
+  }, []);
   const session = authState?.session ?? null;
   // A role belongs to a specific auth snapshot, never a later account or session.
   const role = roleResult && roleResult.authState === authState ? roleResult.role : null;
@@ -79,13 +118,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [authState]);
 
   useEffect(() => {
-    if (!session || window.localStorage.getItem(pendingWelcomeKey) !== 'true') return;
-    window.localStorage.removeItem(pendingWelcomeKey);
-    void fetch(`${env.VITE_API_URL}/api/email/welcome`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session.access_token}` },
-    });
-  }, [session]);
+    if (session?.user.id && consumePendingWelcome(session.user.id)) requestWelcome(session);
+  }, [session, requestWelcome]);
 
   const signUp = async (email: string, password: string, fullName: string) => {
     setError(null);
@@ -98,13 +132,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(signUpError.message);
       throw signUpError;
     }
-    window.localStorage.setItem(pendingWelcomeKey, 'true');
     if (data.session) {
-      window.localStorage.removeItem(pendingWelcomeKey);
-      await fetch(`${env.VITE_API_URL}/api/email/welcome`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${data.session.access_token}` },
-      });
+      consumePendingWelcome(data.session.user.id);
+      requestWelcome(data.session);
+    } else if (data.user?.id) {
+      rememberPendingWelcome(data.user.id);
     }
     return { needsEmailConfirmation: !data.session };
   };
