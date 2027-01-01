@@ -53,6 +53,9 @@ try {
           }
           if (notificationPhase === 'error') return route.fulfill({ status: 503, headers, json: { error: 'Fixture notifications failure' } }).catch(() => {});
           if (notificationPhase === 'malformed') return route.fulfill({ headers, json: {} });
+          if (notificationPhase === 'null-row') return route.fulfill({ headers, json: { items: [null] } });
+          if (notificationPhase === 'invalid-row') return route.fulfill({ headers, json: { items: [{ id: 'fixture-notification', title: 'Booking update', message: {} }] } });
+          if (notificationPhase === 'duplicate-row') return route.fulfill({ headers, json: { items: [{ id: 'fixture-notification', title: 'Booking update', message: 'First copy' }, { id: 'fixture-notification', title: 'Booking update', message: 'Second copy' }] } });
           return route.fulfill({ headers, json: { items: [] } });
         }
         if (request.method() !== 'GET' || url.origin !== base.origin || url.pathname.startsWith('/api/')) return route.abort();
@@ -97,13 +100,22 @@ try {
       await retry.press('Enter');
       await notificationError.waitFor();
       assert.equal(await empty.count(), 0, 'Incomplete successful responses must not appear empty');
+      for (const phase of ['null-row', 'invalid-row', 'duplicate-row']) {
+        notificationPhase = phase;
+        const response = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/notifications');
+        await retry.press('Enter');
+        await response;
+        await notificationError.waitFor();
+        assert.equal(await empty.count(), 0, 'Invalid notification rows must not appear empty');
+        assert.equal(await section.getByText('Booking update', { exact: true }).count(), 0, 'Invalid notification rows must not render');
+      }
       notificationPhase = 'empty';
       await retry.press('Enter');
       await empty.waitFor();
       assert.equal(await notificationHeading.evaluate((element) => element === document.activeElement), true);
       assert.equal(await page.getByRole('alert').filter({ hasText: 'Your membership expires in' }).count(), 1);
       assert.equal(profileCalls, profileAfterReload, 'Retry only the failed notifications request');
-      assert.equal(notificationCalls, beforeNotificationRetry + 2);
+      assert.equal(notificationCalls, beforeNotificationRetry + 5);
       assert.deepEqual(errors, []);
       console.log(`Member dashboard at ${width}px: independent errors, loading, retry, malformed response and confirmed empty state passed`);
     } finally {
