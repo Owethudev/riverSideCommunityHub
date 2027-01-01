@@ -30,7 +30,7 @@ test('the deadline covers a stalled HTTP response body as well', async (t) => {
       signal?.addEventListener('abort', () => controller.error(signal.reason), { once: true });
     },
   })));
-  await assert.rejects(readMemberDashboard(url, 'token', caller.signal, 5), /Request failed with HTTP 200/);
+  await assert.rejects(readMemberDashboard(url, 'token', caller.signal, 5), { name: 'AbortError' });
   assert.equal(caller.signal.aborted, false);
 });
 
@@ -50,4 +50,11 @@ test('an already abandoned read never starts a network request', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', stalled);
   await assert.rejects(readMemberDashboard(url, 'token', caller.signal), { name: 'AbortError' });
   assert.equal(mock.mock.calls.length, 0);
+});
+
+test('a non-aborted malformed response retains the original parsing failure', async (t) => {
+  const caller = new AbortController();
+  t.mock.method(globalThis, 'fetch', async () => new Response('broken', { status: 200 }));
+  await assert.rejects(readMemberDashboard(url, 'token', caller.signal), /Request failed with HTTP 200/);
+  assert.equal(caller.signal.aborted, false);
 });
