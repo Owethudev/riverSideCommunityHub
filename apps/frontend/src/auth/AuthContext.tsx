@@ -1,15 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import type { UserRole } from '@riverside/shared';
+import { userRoleSchema, type UserRole } from '@riverside/shared';
 import { supabase } from '../lib/supabase';
 import { env } from '../config/env';
+import { readMemberDashboard } from '../lib/memberDashboardRead';
 
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
   role: UserRole | null;
   loading: boolean;
+  roleError: boolean;
+  retryRole: () => void;
   error: string | null;
   signUp: (email: string, password: string, fullName: string) => Promise<{ needsEmailConfirmation: boolean }>;
   signIn: (email: string, password: string) => Promise<void>;
@@ -71,6 +74,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // A role belongs to a specific auth snapshot, never a later account or session.
   const role = roleResult && roleResult.authState === authState ? roleResult.role : null;
   const loading = authState === null || (Boolean(session?.access_token) && roleResult?.authState !== authState);
+  const roleError = Boolean(session?.access_token && roleResult?.authState === authState && role === null);
+  const retryRole = () => {
+    if (!roleError || !authState) return;
+    // Invalidate just the failed snapshot, never a session that replaced it.
+    setAuthState((current) => current === authState ? { session: authState.session } : current);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -98,17 +107,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authState?.session?.access_token) return;
     const controller = new AbortController();
-    void fetch(`${env.VITE_API_URL}/api/profile`, {
-      headers: { Authorization: `Bearer ${authState.session.access_token}` },
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Unable to load your profile');
-        return response.json() as Promise<{ role: UserRole }>;
-      })
+    void readMemberDashboard<{ role?: unknown }>(
+      `${env.VITE_API_URL}/api/profile`,
+      authState.session.access_token,
+      controller.signal,
+    )
       .then((profile) => {
+        const verifiedRole = userRoleSchema.parse(profile?.role);
         if (!controller.signal.aborted) {
-          setRoleResult({ authState, role: profile.role });
+          setRoleResult({ authState, role: verifiedRole });
         }
       })
       .catch(() => {
@@ -155,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (signOutError) throw signOutError;
   };
 
-  return <AuthContext.Provider value={{ session, user: session?.user ?? null, role, loading, error, signUp, signIn, signOut, clearError: () => setError(null) }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ session, user: session?.user ?? null, role, loading, roleError, retryRole, error, signUp, signIn, signOut, clearError: () => setError(null) }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

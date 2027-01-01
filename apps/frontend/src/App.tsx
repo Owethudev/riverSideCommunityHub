@@ -50,7 +50,7 @@ const accountNavigation = [
 ];
 
 function Layout() {
-  const { user, role, signOut } = useAuth();
+  const { user, role, roleError, retryRole, signOut } = useAuth();
   const { key: locationKey } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
@@ -181,6 +181,10 @@ function Layout() {
           {showSignOutFailure && <div className="mb-4">
             <ErrorState message="Unable to log out. Please try again." />
             <button ref={signOutRetry} className="button button--small mt-2" type="button" onClick={() => void logOut()}>Retry log out</button>
+          </div>}
+          {roleError && <div className="mb-4">
+            <ErrorState message="Unable to verify your account permissions. Please try again." />
+            <button className="button button--small mt-2" type="button" onClick={() => { mainContent.current?.focus(); retryRole(); }}>Retry account permissions</button>
           </div>}
           <Outlet />
         </main>
@@ -921,11 +925,12 @@ const staffPages: Record<string, { title: string; description: string; message: 
 const allowedStaffPaths = new Set(['/staff/dashboard', '/staff/booking-requests']);
 
 function StaffPage({ path }: { path: string }) {
-  const { loading, user, role } = useAuth();
+  const { loading, user, role, roleError } = useAuth();
   const page = staffPages[path];
   if (path === '/member/bookings/new') return <Bookings create />;
   if (loading) return <LoadingState />;
   if (!user) return <Navigate to="/login" replace />;
+  if (roleError) return <Page title="Account access" description="Staff features are unavailable until your permissions can be verified." />;
   if (!role || (role !== 'staff' && role !== 'admin')) return <Navigate to="/member/dashboard" replace />;
   if (role === 'staff' && !allowedStaffPaths.has(path)) return <Navigate to="/staff/dashboard" replace />;
   if (!page) return <ErrorState message="Staff page not found." />;
