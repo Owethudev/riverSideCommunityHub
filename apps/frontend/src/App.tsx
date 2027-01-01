@@ -603,8 +603,9 @@ function ProfileForm({ accessToken, loading }: { accessToken: string | undefined
     setLoadState({ status: 'loading' });
     setMessage(null);
     setError(null);
-    void fetch(`${env.VITE_API_URL}/api/profile`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal })
-      .then((response) => readApiResponse<{ full_name?: unknown } | null>(response))
+    void readMemberDashboard<{ full_name?: unknown } | null>(
+      `${env.VITE_API_URL}/api/profile`, accessToken, controller.signal,
+    )
       .then((profile) => {
         if (controller.signal.aborted) return;
         if (!profile || (typeof profile.full_name !== 'string' && profile.full_name !== null)) {
@@ -616,7 +617,9 @@ function ProfileForm({ accessToken, loading }: { accessToken: string | undefined
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
-        setLoadState({ status: 'error', message: reason instanceof Error ? reason.message : 'Unable to load your profile.' });
+        setLoadState({ status: 'error', message: reason instanceof Error
+          ? (reason.name === 'AbortError' ? 'Loading your profile took too long. Please try again.' : reason.message)
+          : 'Unable to load your profile. Please try again.' });
       });
     return () => controller.abort();
   }, [accessToken, loading, loadRevision]);

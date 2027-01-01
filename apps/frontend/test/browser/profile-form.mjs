@@ -32,6 +32,9 @@ try {
     const context = await browser.newContext({ viewport: { width, height: 850 }, serviceWorkers: 'block' });
     let releaseLoad = () => {};
     const delayedLoad = new Promise((resolve) => { releaseLoad = resolve; });
+    let releaseStalled = () => {};
+    const stalledLoad = new Promise((resolve) => { releaseStalled = resolve; });
+    let stalling = true;
     let initialLoads = 0;
     let retryLoads = 0;
     let retryRequested = false;
@@ -51,6 +54,10 @@ try {
           if (request.method() === 'GET') {
             if (!retryRequested) {
               initialLoads += 1;
+              if (stalling) {
+                await stalledLoad;
+                return route.fulfill({ headers, json: { full_name: 'Obsolete name' } }).catch(() => {});
+              }
               return route.fulfill({ status: 503, headers, json: { error: 'Fixture unavailable' } }).catch(() => {});
             }
             retryLoads += 1;
@@ -78,14 +85,23 @@ try {
       page.setDefaultTimeout(10_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
+      await page.clock.install();
+      const requestStarted = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/profile');
       await page.goto(new URL('/member/profile', base).href, { waitUntil: 'domcontentloaded' });
+      await requestStarted;
       const name = page.getByLabel('Full name', { exact: true });
       const submit = page.getByRole('button', { name: 'Save changes', exact: true });
       const alert = page.getByRole('alert');
       const success = page.getByRole('status').filter({ hasText: 'Profile saved.' });
-      await alert.waitFor();
-      assert.equal(await name.count(), 0, 'Do not show an editable empty form when the profile failed to load');
+      await page.getByRole('status').filter({ hasText: 'Loading' }).waitFor();
+      await page.clock.fastForward(31_000);
+      await alert.filter({ hasText: 'Loading your profile took too long.' }).waitFor();
+      assert.equal(await name.count(), 0);
+      stalling = false;
       const retry = page.getByRole('button', { name: 'Try again', exact: true });
+      await retry.press('Enter');
+      await alert.filter({ hasText: 'Fixture unavailable' }).waitFor();
+      assert.equal(await name.count(), 0, 'Do not show an editable empty form when the profile failed to load');
       retryRequested = true;
       await retry.press('Enter');
       await page.getByRole('status').filter({ hasText: 'Loading' }).waitFor();
@@ -94,6 +110,9 @@ try {
       releaseLoad();
       await name.waitFor();
       assert.equal(await name.inputValue(), 'Original name');
+      releaseStalled();
+      await page.waitForTimeout(200);
+      assert.equal(await name.inputValue(), 'Original name', 'A timed-out response must not replace the recovered profile');
 
       await name.fill('First edit');
       await page.locator('form').evaluate((form) => {
@@ -129,8 +148,9 @@ try {
       assert.equal(retryLoads, 1);
       assert.equal(saves, 5);
       assert.deepEqual(errors, []);
-      console.log(`Profile at ${width}px: load retry, retained edits, transport/server errors, incomplete receipt, success passed`);
+      console.log(`Profile at ${width}px: load deadline, retry, retained edits, transport/server errors, incomplete receipt, success passed`);
     } finally {
+      releaseStalled();
       releaseLoad();
       releaseSave();
       await context.close();

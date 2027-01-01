@@ -20,6 +20,11 @@ export async function readMemberDashboard<T>(
     const result = await readApiResponse<T>(response);
     signal.throwIfAborted();
     return result;
+  } catch (reason) {
+    // A JSON body read may wrap aborts as HTTP parsing failures. Preserve
+    // the deadline/lifecycle cancellation so callers can report it accurately.
+    signal.throwIfAborted();
+    throw reason;
   } finally {
     clearTimeout(timer);
     callerSignal.removeEventListener('abort', cancel);
