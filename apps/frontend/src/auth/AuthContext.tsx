@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { userRoleSchema, type UserRole } from '@riverside/shared';
+import type { UserRole } from '@riverside/shared';
 import { supabase } from '../lib/supabase';
 import { env } from '../config/env';
 import { readMemberDashboard } from '../lib/memberDashboardRead';
@@ -113,7 +113,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       controller.signal,
     )
       .then((profile) => {
-        const verifiedRole = userRoleSchema.parse(profile?.role);
+        const verifiedRole = profile?.role;
+        // The frontend is independently built; keep the shared role import type-only.
+        if (verifiedRole !== 'member' && verifiedRole !== 'staff' && verifiedRole !== 'admin') {
+          throw new Error('Invalid account role');
+        }
         if (!controller.signal.aborted) {
           setRoleResult({ authState, role: verifiedRole });
         }
