@@ -9,6 +9,7 @@ import type { CommunityEvent, Resource } from '@riverside/shared';
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
 import { parseMemberNotifications, type MemberNotification } from './lib/memberNotifications';
+import { readMemberDashboard } from './lib/memberDashboardRead';
 import { parseBookingHistory, type BookingHistoryItem } from './lib/bookingHistory';
 import { parseBookingAvailability } from './lib/bookingAvailability';
 import { parseStaffBookingList, type StaffBookingItem, type StaffBookingListKind } from './lib/staffBookingList';
@@ -505,10 +506,9 @@ function MemberDashboard() {
     if (!accessToken) return;
     const controller = new AbortController();
     setMembership({ status: 'loading' });
-    void fetch(`${env.VITE_API_URL}/api/profile`, {
-      headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
-    })
-      .then((response) => readApiResponse<{ membership_expires_at?: unknown } | null>(response))
+    void readMemberDashboard<{ membership_expires_at?: unknown } | null>(
+      `${env.VITE_API_URL}/api/profile`, accessToken, controller.signal,
+    )
       .then((profile) => {
         if (controller.signal.aborted) return;
         const expiresAt = profile?.membership_expires_at;
@@ -527,10 +527,9 @@ function MemberDashboard() {
     if (!accessToken) return;
     const controller = new AbortController();
     setNotifications({ status: 'loading' });
-    void fetch(`${env.VITE_API_URL}/api/notifications`, {
-      headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
-    })
-      .then((response) => readApiResponse<unknown>(response))
+    void readMemberDashboard<unknown>(
+      `${env.VITE_API_URL}/api/notifications`, accessToken, controller.signal,
+    )
       .then((result) => {
         if (controller.signal.aborted) return;
         setNotifications({ status: 'ready', items: parseMemberNotifications(result) });
