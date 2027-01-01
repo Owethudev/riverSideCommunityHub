@@ -5,9 +5,10 @@ import type { FormEvent, KeyboardEvent, MouseEvent, ReactNode, RefObject } from 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
-import type { CommunityEvent, Notification, Resource } from '@riverside/shared';
+import type { CommunityEvent, Resource } from '@riverside/shared';
 import { env } from './config/env';
 import { readApiResponse } from './lib/api';
+import { parseMemberNotifications, type MemberNotification } from './lib/memberNotifications';
 import { parseBookingHistory, type BookingHistoryItem } from './lib/bookingHistory';
 import { parseBookingAvailability } from './lib/bookingAvailability';
 import { parseStaffBookingList, type StaffBookingItem, type StaffBookingListKind } from './lib/staffBookingList';
@@ -493,7 +494,7 @@ function MemberDashboard() {
     { status: 'loading' | 'error' } | { status: 'ready'; expiresAt: string }
   >({ status: 'loading' });
   const [notifications, setNotifications] = useState<
-    { status: 'loading' | 'error' } | { status: 'ready'; items: Notification[] }
+    { status: 'loading' | 'error' } | { status: 'ready'; items: MemberNotification[] }
   >({ status: 'loading' });
   const [membershipRevision, setMembershipRevision] = useState(0);
   const [notificationRevision, setNotificationRevision] = useState(0);
@@ -529,11 +530,10 @@ function MemberDashboard() {
     void fetch(`${env.VITE_API_URL}/api/notifications`, {
       headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
     })
-      .then((response) => readApiResponse<{ items?: Notification[] } | null>(response))
+      .then((response) => readApiResponse<unknown>(response))
       .then((result) => {
         if (controller.signal.aborted) return;
-        if (!Array.isArray(result?.items)) throw new Error('Incomplete notifications response');
-        setNotifications({ status: 'ready', items: result.items });
+        setNotifications({ status: 'ready', items: parseMemberNotifications(result) });
       })
       .catch(() => {
         if (!controller.signal.aborted) setNotifications({ status: 'error' });
